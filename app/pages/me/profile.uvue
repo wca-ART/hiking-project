@@ -1,0 +1,59 @@
+<template>
+  <view class="page">
+    <view class="card">
+      <text class="name">{{ user.username }}</text>
+      <text class="role">{{ user.role === 'ADMIN' ? '管理员' : '出行者' }}</text>
+    </view>
+
+    <view class="cell" @click="go('/pages/filing/history')">
+      <text class="cell-text">我的报备</text>
+      <text class="arrow">›</text>
+    </view>
+    <view class="cell" @click="go('/pages/warning/list')">
+      <text class="cell-text">安全预警</text>
+      <text class="arrow">›</text>
+    </view>
+
+    <button class="btn" @click="doLogout">退出登录</button>
+  </view>
+</template>
+
+<script lang="uts">
+import { logout } from '@/api/auth.uts'
+import { userStore, resetUser } from '@/store/user.uts'
+
+export default {
+  data() {
+    return {
+      user: userStore as UTSJSONObject
+    }
+  },
+  methods: {
+    go(url: string) {
+      uni.navigateTo({ url: url })
+    },
+    doLogout() {
+      uni.showModal({
+        content: '退出后需要重新登录，确定吗？',
+        success: (r) => {
+          if (!r.confirm) return
+          logout()
+          resetUser()
+          uni.reLaunch({ url: '/pages/login/login' })
+        }
+      })
+    }
+  }
+}
+</script>
+
+<style>
+.page { padding: 16px; background-color: #f5f7fa; flex: 1; }
+.card { background-color: #ffffff; border-radius: 12px; padding: 20px; margin-bottom: 12px; align-items: center; }
+.name { font-size: 20px; font-weight: bold; color: #1f2d3d; }
+.role { margin-top: 8px; font-size: 13px; color: #8492a6; }
+.cell { display: flex; flex-direction: row; justify-content: space-between; align-items: center; background-color: #ffffff; border-radius: 12px; padding: 16px; margin-bottom: 10px; }
+.cell-text { font-size: 15px; color: #1f2d3d; }
+.arrow { font-size: 20px; color: #c0c4cc; }
+.btn { margin-top: 24px; background-color: #eef2f6; color: #c45656; border-radius: 10px; font-size: 15px; }
+</style>

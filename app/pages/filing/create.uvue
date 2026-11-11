@@ -1,0 +1,135 @@
+<template>
+  <view class="page">
+    <view class="card">
+      <text class="label">路线</text>
+      <picker :range="routeNames" @change="onRouteChange">
+        <view class="picker">{{ routeNames[routeIndex] }}</view>
+      </picker>
+
+      <text class="label">出行日期</text>
+      <picker mode="date" :value="planDate" @change="onDateChange">
+        <view class="picker">{{ planDate }}</view>
+      </picker>
+
+      <text class="label">出发时间</text>
+      <picker mode="time" :value="startTime" @change="onTimeChange">
+        <view class="picker">{{ startTime }}</view>
+      </picker>
+
+      <text class="label">预计时长（小时）</text>
+      <input class="input" type="number" v-model="hours" placeholder="例如 6" />
+
+      <text class="label">打卡间隔（分钟）</text>
+      <input class="input" type="number" v-model="intervalMin" placeholder="15 - 120，默认 30" />
+
+      <text class="label">同行人用户名（逗号分隔，可留空）</text>
+      <input class="input" v-model="companions" placeholder="zhangsan,lisi" />
+
+      <text class="label">备注（可留空）</text>
+      <input class="input" v-model="remark" placeholder="同行人数、装备、车辆等" />
+    </view>
+
+    <button class="btn" :disabled="saving" @click="save(true)">{{ saving ? '提交中…' : '创建并提交报备' }}</button>
+    <button class="btn ghost" :disabled="saving" @click="save(false)">仅保存草稿</button>
+  </view>
+</template>
+
+<script lang="uts">
+import { listRoutes } from '@/api/route.uts'
+import { createFiling } from '@/api/filing.uts'
+import type { RouteVO } from '@/api/types.uts'
+
+export default {
+  data() {
+    return {
+      routes: [] as RouteVO[],
+      routeNames: [] as string[],
+      routeIndex: 0,
+      planDate: '',
+      startTime: '08:00',
+      hours: '6',
+      intervalMin: '30',
+      companions: '',
+      remark: '',
+      saving: false
+    }
+  },
+  onLoad() {
+    const d = new Date()
+    const mm = (d.getMonth() + 1) < 10 ? '0' + (d.getMonth() + 1) : '' + (d.getMonth() + 1)
+    const dd = d.getDate() < 10 ? '0' + d.getDate() : '' + d.getDate()
+    this.planDate = d.getFullYear() + '-' + mm + '-' + dd
+    this.loadRoutes()
+  },
+  methods: {
+    loadRoutes() {
+      listRoutes().then((res) => {
+        if (res.ok && res.data != null) {
+          this.routes = res.data!
+          const names: string[] = []
+          for (let i = 0; i < this.routes.length; i++) {
+            names.push(this.routes[i].name)
+          }
+          this.routeNames = names
+        }
+      })
+    },
+    onRouteChange(e: UniPickerChangeEvent) {
+      this.routeIndex = e.detail.value as number
+    },
+    onDateChange(e: UniPickerChangeEvent) {
+      this.planDate = e.detail.value as string
+    },
+    onTimeChange(e: UniPickerChangeEvent) {
+      this.startTime = e.detail.value as string
+    },
+    // 把「日期 + 时间 + 时长」拼成后端要的 ISO 时间
+    planStartIso(): string {
+      return this.planDate + 'T' + this.startTime + ':00'
+    },
+    planEndIso(): string {
+      const h = parseInt(this.hours) as number
+      const safeH = isNaN(h) || h <= 0 ? 6 : h
+      const start = new Date(this.planStartIso())
+      const end = new Date(start.getTime() + safeH * 3600 * 1000)
+      return end.toISOString()
+    },
+    save(submit: boolean) {
+      if (this.routes.length === 0) {
+        uni.showToast({ title: '请先在管理端录入路线', icon: 'none' })
+        return
+      }
+      const interval = parseInt(this.intervalMin) as number
+      const body: UTSJSONObject = {
+        routeId: this.routes[this.routeIndex].id,
+        planStartAt: this.planStartIso(),
+        planEndAt: this.planEndIso(),
+        checkInIntervalMin: isNaN(interval) ? 30 : interval,
+        remark: this.remark,
+        companionUsernames: this.companions.length === 0 ? [] : this.companions.split(','),
+        submit: submit
+      }
+      this.saving = true
+      createFiling(body).then((res) => {
+        this.saving = false
+        if (!res.ok || res.data == null) {
+          uni.showToast({ title: res.message ?? '创建失败', icon: 'none' })
+          return
+        }
+        const id = res.data!.id
+        uni.redirectTo({ url: '/pages/filing/detail?id=' + id })
+      })
+    }
+  }
+}
+</script>
+
+<style>
+.page { padding: 16px; background-color: #f5f7fa; flex: 1; }
+.card { background-color: #ffffff; border-radius: 12px; padding: 16px; }
+.label { font-size: 13px; color: #606266; margin-top: 14px; margin-bottom: 6px; }
+.picker { background-color: #f5f7fa; border-radius: 8px; padding: 12px; font-size: 15px; color: #1f2d3d; }
+.input { background-color: #f5f7fa; border-radius: 8px; padding: 12px; font-size: 15px; color: #1f2d3d; }
+.btn { margin-top: 16px; background-color: #2b5876; color: #ffffff; border-radius: 10px; font-size: 16px; }
+.btn.ghost { background-color: #eef2f6; color: #2b5876; }
+</style>

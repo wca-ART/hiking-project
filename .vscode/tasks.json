@@ -1,0 +1,82 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "verify: 全部自检",
+      "type": "shell",
+      "command": "bash scripts/verify.sh all",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "verify: 后端",
+      "type": "shell",
+      "command": "bash scripts/verify.sh backend",
+      "problemMatcher": []
+    },
+    {
+      "label": "verify: 管理端",
+      "type": "shell",
+      "command": "bash scripts/verify.sh web",
+      "problemMatcher": []
+    },
+    {
+      "label": "verify: App 结构",
+      "type": "shell",
+      "command": "bash scripts/verify.sh app",
+      "problemMatcher": []
+    },
+    {
+      "label": "backend: 打包",
+      "type": "shell",
+      "command": "mvn -B -DskipTests package",
+      "options": { "cwd": "${workspaceFolder}/backend" },
+      "problemMatcher": ["$maven-compile-error"]
+    },
+    {
+      "label": "backend: 启动",
+      "type": "shell",
+      "command": "java -jar boot/target/hiking-backend.jar",
+      "options": { "cwd": "${workspaceFolder}/backend" },
+      "dependsOn": ["backend: 打包"],
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "web: 开发服务",
+      "type": "shell",
+      "command": "npm run dev",
+      "options": { "cwd": "${workspaceFolder}/web" },
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "web: 构建",
+      "type": "shell",
+      "command": "npm run build",
+      "options": { "cwd": "${workspaceFolder}/web" },
+      "problemMatcher": []
+    },
+    {
+      "label": "deploy: 起全栈",
+      "type": "shell",
+      "command": "docker compose up -d --build",
+      "options": { "cwd": "${workspaceFolder}/deploy" },
+      "problemMatcher": []
+    },
+    {
+      "label": "deploy: 看日志",
+      "type": "shell",
+      "command": "docker compose logs -f backend",
+      "options": { "cwd": "${workspaceFolder}/deploy" },
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "smoke: 接口冒烟",
+      "type": "shell",
+      "command": "bash scripts/smoke.sh http://localhost:8080",
+      "problemMatcher": []
+    }
+  ]
+}

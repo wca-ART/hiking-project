@@ -1,0 +1,34 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "java",
+      "name": "后端：启动 HikingApplication",
+      "request": "launch",
+      "mainClass": "com.hiking.boot.HikingApplication",
+      "projectName": "boot",
+      "env": {
+        "DB_URL": "jdbc:postgresql://localhost:5432/hiking",
+        "DB_USER": "hiking",
+        "DB_PASSWORD": "hiking",
+        "JWT_SECRET": "dev-only-secret-must-be-at-least-32-bytes",
+        "FIELD_KEY": "0123456789abcdef0123456789abcdef"
+      }
+    },
+    {
+      "type": "java",
+      "name": "后端：附加到 5005",
+      "request": "attach",
+      "hostName": "localhost",
+      "port": 5005
+    },
+    {
+      "type": "chrome",
+      "name": "管理端：调试 localhost:5173",
+      "request": "launch",
+      "url": "http://localhost:5173",
+      "webRoot": "${workspaceFolder}/web/src"
+    }
+  ],
+  "compounds": []
+}

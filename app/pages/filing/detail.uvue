@@ -1,0 +1,159 @@
+<template>
+  <view class="page">
+    <view class="card">
+      <view class="row">
+        <text class="big">{{ statusText }}</text>
+        <text class="receipt">{{ filing.receiptNo ?? '' }}</text>
+      </view>
+      <text class="route">{{ filing.routeName ?? '自定义路线' }}</text>
+      <text class="time">{{ fmt(filing.planStartAt) }} → {{ fmt(filing.planEndAt) }}</text>
+      <view class="kv">
+        <text class="k">打卡间隔</text>
+        <text class="v">{{ filing.checkInIntervalMin }} 分钟</text>
+      </view>
+      <view class="kv">
+        <text class="k">下次打卡</text>
+        <text class="v">{{ filing.nextCheckInAt == null ? '—' : fmt(filing.nextCheckInAt!) }}</text>
+      </view>
+    </view>
+
+    <view class="card" v-if="companions.length > 0">
+      <text class="card-title">同行人</text>
+      <view v-for="c in companions" :key="c.userId" class="row-line">
+        <text class="v">{{ c.username }}</text>
+        <text class="tag">{{ companionText(c.status) }}</text>
+      </view>
+    </view>
+
+    <view class="actions">
+      <button v-if="canSubmit" class="btn" @click="doSubmit">提交报备</button>
+      <button v-if="canCheckIn" class="btn" @click="doCheckIn">打卡</button>
+      <button v-if="canTrack" class="btn ghost" @click="toTrack">开始记录轨迹</button>
+      <button v-if="canSubmit || canCheckIn" class="btn warn" @click="doCancel">取消行程</button>
+    </view>
+  </view>
+</template>
+
+<script lang="uts">
+import { filingDetail, submitFiling, checkIn, cancelFiling } from '@/api/filing.uts'
+import type { FilingVO, CompanionVO } from '@/api/types.uts'
+
+export default {
+  data() {
+    return {
+      id: 0,
+      // UTS 里不能写 {} as FilingVO：Kotlin 侧要求必填参数齐全
+      filing: {
+        id: 0,
+        planStartAt: '',
+        planEndAt: '',
+        status: '',
+        checkInIntervalMin: 0
+      } as FilingVO,
+      companions: [] as CompanionVO[],
+      statusText: '',
+      canSubmit: false,
+      canCheckIn: false,
+      canTrack: false
+    }
+  },
+  onLoad(opt: OnLoadOptions) {
+    const raw = opt.get('id')
+    this.id = raw == null ? 0 : parseInt(raw as string) as number
+    this.load()
+  },
+  methods: {
+    load() {
+      filingDetail(this.id).then((res) => {
+        if (!res.ok || res.data == null) {
+          uni.showToast({ title: res.message ?? '加载失败', icon: 'none' })
+          return
+        }
+        this.filing = res.data!
+        this.companions = this.filing.companions ?? []
+        const s = this.filing.status
+        this.statusText = this.mapStatus(s)
+        this.canSubmit = s === 'DRAFT' || s === 'SUBMITTED'
+        this.canCheckIn = s === 'FILED' || s === 'ONGOING'
+        this.canTrack = this.canCheckIn
+      })
+    },
+    mapStatus(s: string): string {
+      if (s === 'DRAFT') return '草稿'
+      if (s === 'SUBMITTED') return '已提交待确认'
+      if (s === 'FILED') return '已备案'
+      if (s === 'ONGOING') return '行程进行中'
+      if (s === 'DONE') return '已完成'
+      if (s === 'CANCELED') return '已取消'
+      return s
+    },
+    companionText(s: string): string {
+      if (s === 'PENDING') return '待确认'
+      if (s === 'CONFIRMED') return '已确认'
+      if (s === 'DECLINED') return '已拒绝'
+      return s
+    },
+    fmt(iso: string): string {
+      if (iso == null || iso.length < 16) return iso ?? '—'
+      return iso.substring(5, 16).replace('T', ' ')
+    },
+    doSubmit() {
+      submitFiling(this.id).then((res) => {
+        if (!res.ok) {
+          uni.showToast({ title: res.message ?? '提交失败', icon: 'none' })
+          return
+        }
+        this.load()
+      })
+    },
+    doCheckIn() {
+      checkIn(this.id).then((res) => {
+        if (!res.ok) {
+          uni.showToast({ title: res.message ?? '打卡失败', icon: 'none' })
+          return
+        }
+        uni.showToast({ title: '打卡成功', icon: 'success' })
+        this.load()
+      })
+    },
+    doCancel() {
+      uni.showModal({
+        content: '取消后本次报备作废，确定吗？',
+        success: (r) => {
+          if (!r.confirm) return
+          cancelFiling(this.id).then((res) => {
+            if (!res.ok) {
+              uni.showToast({ title: res.message ?? '取消失败', icon: 'none' })
+              return
+            }
+            this.load()
+          })
+        }
+      })
+    },
+    toTrack() {
+      uni.navigateTo({ url: '/pages/track/live?id=' + this.id })
+    }
+  }
+}
+</script>
+
+<style>
+.page { padding: 16px; background-color: #f5f7fa; flex: 1; }
+.card { background-color: #ffffff; border-radius: 12px; padding: 16px; margin-bottom: 12px; }
+.row { display: flex; flex-direction: row; align-items: center; justify-content: space-between; }
+.big { font-size: 20px; font-weight: bold; color: #1f2d3d; }
+.receipt { font-size: 12px; color: #8492a6; }
+.route { margin-top: 10px; font-size: 15px; color: #1f2d3d; }
+.time { margin-top: 6px; font-size: 13px; color: #8492a6; }
+.kv { display: flex; flex-direction: row; justify-content: space-between; margin-top: 12px; }
+.k { font-size: 13px; color: #8492a6; }
+.v { font-size: 13px; color: #1f2d3d; }
+.card-title { font-size: 14px; color: #606266; margin-bottom: 10px; }
+.row-line { display: flex; flex-direction: row; justify-content: space-between; padding: 8px 0; }
+.tag { font-size: 12px; color: #2b5876; }
+.actions { margin-top: 8px; }
+.btn { margin-bottom: 10px; background-color: #2b5876; color: #ffffff; border-radius: 10px; font-size: 15px; }
+.btn.ghost { background-color: #eef2f6; color: #2b5876; }
+.btn.warn { background-color: #f2f6fa; color: #c45656; }
+</style>

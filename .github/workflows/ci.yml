@@ -1,0 +1,111 @@
+name: ci
+
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+    branches: [main]
+
+# 同一分支的新推送取消上一次未跑完的任务，省额度
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: 后端编译与打包
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+      - name: mvn package
+        working-directory: backend
+        run: mvn -B -DskipTests package
+      - name: 确认产物
+        run: test -f backend/boot/target/hiking-backend.jar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hiking-backend
+          path: backend/boot/target/hiking-backend.jar
+          retention-days: 7
+
+  web:
+    name: 管理端构建
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: 安装依赖
+        working-directory: web
+        run: npm ci --no-audit --no-fund
+      - name: 构建
+        working-directory: web
+        run: npm run build
+      - name: 确认产物
+        run: test -f web/dist/index.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hiking-web
+          path: web/dist
+          retention-days: 7
+
+  app-structure:
+    name: App 结构检查
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: pages.json 与页面文件一致性
+        run: ROOT="$PWD" bash scripts/verify.sh app
+
+  # Flyway 真迁移：起一个带 PostGIS 的数据库跑一遍全部脚本，
+  # 脚本有语法错或版本号重复会在这里炸，而不是等部署时才发现。
+  flyway:
+    name: 数据库迁移（PostGIS）
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_DB: hiking
+          POSTGRES_USER: hiking
+          POSTGRES_PASSWORD: hiking
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U hiking -d hiking"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: 按版本号顺序执行迁移
+        env:
+          PGPASSWORD: hiking
+        run: |
+          set -euo pipefail
+          for f in $(ls db/migration/*.sql | sort); do
+            echo "==> $f"
+            psql -h 127.0.0.1 -U hiking -d hiking -v ON_ERROR_STOP=1 -f "$f"
+          done
+      - name: 抽查关键表与索引
+        env:
+          PGPASSWORD: hiking
+        run: |
+          set -euo pipefail
+          tables=$(psql -h 127.0.0.1 -U hiking -d hiking -tAc \
+            "select count(*) from information_schema.tables where table_schema='public'")
+          echo "public schema 表数量: $tables"
+          test "$tables" -ge 12
+          psql -h 127.0.0.1 -U hiking -d hiking -tAc \
+            "select postgis_version()" | head -1
+      - name: 种子数据可导入
+        env:
+          PGPASSWORD: hiking
+        run: psql -h 127.0.0.1 -U hiking -d hiking -v ON_ERROR_STOP=1 -f db/seed/dev_seed.sql

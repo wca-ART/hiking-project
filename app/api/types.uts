@@ -1,0 +1,66 @@
+// 与后端 contracts/openapi.yaml 对应的类型（只保留 App 用到的字段）
+export type TokenResponse = {
+  accessToken: string
+  refreshToken: string
+  userId: number
+  username: string
+  role: string
+}
+
+export type RouteVO = {
+  id: number
+  name: string
+  difficulty: string
+  description?: string
+  distanceM?: number
+  line: number[][]
+}
+
+export type RiskPointVO = {
+  id: number
+  type: string
+  level: string
+  lng: number
+  lat: number
+  description?: string
+  distanceM?: number
+}
+
+export type FilingVO = {
+  id: number
+  routeId?: number
+  routeName?: string
+  planStartAt: string
+  planEndAt: string
+  status: string
+  receiptNo?: string
+  checkInIntervalMin: number
+  nextCheckInAt?: string
+  companions?: CompanionVO[]
+}
+
+export type CompanionVO = {
+  userId: number
+  username: string
+  status: string
+}
+
+export type WarningVO = {
+  id: number
+  type: string
+  level: string
+  title: string
+  content?: string
+  status: string
+  publishedAt?: string
+  acked?: boolean
+}
+
+export type TrackPointPayload = {
+  clientPointId: string
+  lng: number
+  lat: number
+  altitude?: number
+  accuracy?: number
+  capturedAt: string
+}

@@ -1,0 +1,54 @@
+{
+  "pages": [
+    {
+      "path": "pages/index/index",
+      "style": { "navigationBarTitleText": "徒步报备" }
+    },
+    {
+      "path": "pages/login/login",
+      "style": { "navigationBarTitleText": "登录" }
+    },
+    {
+      "path": "pages/route/detail",
+      "style": { "navigationBarTitleText": "路线详情" }
+    },
+    {
+      "path": "pages/filing/create",
+      "style": { "navigationBarTitleText": "新建报备" }
+    },
+    {
+      "path": "pages/filing/detail",
+      "style": { "navigationBarTitleText": "报备详情" }
+    },
+    {
+      "path": "pages/filing/history",
+      "style": { "navigationBarTitleText": "历史报备" }
+    },
+    {
+      "path": "pages/track/live",
+      "style": { "navigationBarTitleText": "实时轨迹" }
+    },
+    {
+      "path": "pages/record/detail",
+      "style": { "navigationBarTitleText": "轨迹回放" }
+    },
+    {
+      "path": "pages/warning/list",
+      "style": { "navigationBarTitleText": "安全预警" }
+    },
+    {
+      "path": "pages/companion/confirm",
+      "style": { "navigationBarTitleText": "同行人确认" }
+    },
+    {
+      "path": "pages/me/profile",
+      "style": { "navigationBarTitleText": "我的" }
+    }
+  ],
+  "globalStyle": {
+    "navigationBarTextStyle": "white",
+    "navigationBarTitleText": "徒步报备",
+    "navigationBarBackgroundColor": "#2B5876",
+    "backgroundColor": "#F5F7FA"
+  }
+}

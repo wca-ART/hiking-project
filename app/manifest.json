@@ -1,0 +1,57 @@
+{
+	"name": "徒步报备",
+	"appid": "__UNI__798D0DC",
+	"description": "徒步报备与山地安全管理系统 —— 出行者端",
+	"versionName": "0.1.0",
+	"versionCode": "100",
+	"uni-app-x": {},
+	"app": {
+		"distribute": {
+			"android": {
+				"minSdkVersion": 21,
+				"targetSdkVersion": 33,
+				"permissions": [
+					"<uses-permission android:name=\"android.permission.INTERNET\"/>",
+					"<uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\"/>",
+					"<uses-permission android:name=\"android.permission.ACCESS_FINE_LOCATION\"/>",
+					"<uses-permission android:name=\"android.permission.ACCESS_COARSE_LOCATION\"/>",
+					"<uses-permission android:name=\"android.permission.ACCESS_BACKGROUND_LOCATION\"/>",
+					"<uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\"/>",
+					"<uses-permission android:name=\"android.permission.VIBRATE\"/>"
+				]
+			}
+		}
+	},
+	"app-android": {
+		"distribute": {
+			"minSdkVersion": 21,
+			"targetSdkVersion": 33,
+			"permissions": [
+				"<uses-permission android:name=\"android.permission.INTERNET\"/>",
+				"<uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\"/>",
+				"<uses-permission android:name=\"android.permission.ACCESS_FINE_LOCATION\"/>",
+				"<uses-permission android:name=\"android.permission.ACCESS_COARSE_LOCATION\"/>",
+				"<uses-permission android:name=\"android.permission.ACCESS_BACKGROUND_LOCATION\"/>",
+				"<uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\"/>",
+				"<uses-permission android:name=\"android.permission.VIBRATE\"/>"
+			],
+			"modules": {},
+			"icons": {},
+			"splashScreens": {
+				"default": {}
+			}
+		}
+	},
+	"app-ios": {
+		"distribute": {
+			"modules": {},
+			"icons": {},
+			"splashScreens": {}
+		}
+	},
+	"web": {
+		"router": {
+			"mode": ""
+		}
+	}
+}

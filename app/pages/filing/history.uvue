@@ -1,0 +1,80 @@
+<template>
+  <view class="page">
+    <view v-for="f in list" :key="f.id" class="card" @click="open(f)">
+      <view class="row">
+        <text class="title">{{ f.routeName ?? '自定义路线' }}</text>
+        <text class="status">{{ statusText(f.status) }}</text>
+      </view>
+      <text class="time">{{ fmt(f.planStartAt) }} → {{ fmt(f.planEndAt) }}</text>
+      <text class="receipt">{{ f.receiptNo ?? '尚未生成回执号' }}</text>
+    </view>
+    <view v-if="list.length === 0" class="empty">
+      <text class="tip">还没有报备记录</text>
+    </view>
+    <button class="btn" @click="goCreate">新建报备</button>
+  </view>
+</template>
+
+<script lang="uts">
+import { listFilings } from '@/api/filing.uts'
+import type { FilingVO } from '@/api/types.uts'
+
+export default {
+  data() {
+    return {
+      list: [] as FilingVO[],
+      page: 1,
+      size: 20,
+      total: 0
+    }
+  },
+  onShow() {
+    this.load()
+  },
+  methods: {
+    load() {
+      listFilings(this.page, this.size).then((res) => {
+        if (!res.ok || res.data == null) {
+          uni.showToast({ title: res.message ?? '加载失败', icon: 'none' })
+          return
+        }
+        this.total = res.data!.getNumber('total') ?? 0
+        const arr = res.data!.getArray<FilingVO>('list')
+        this.list = arr ?? []
+      })
+    },
+    statusText(s: string): string {
+      if (s === 'DRAFT') return '草稿'
+      if (s === 'SUBMITTED') return '待确认'
+      if (s === 'FILED') return '已备案'
+      if (s === 'ONGOING') return '进行中'
+      if (s === 'DONE') return '已完成'
+      if (s === 'CANCELED') return '已取消'
+      return s
+    },
+    fmt(iso: string): string {
+      if (iso == null || iso.length < 16) return iso ?? '—'
+      return iso.substring(5, 16).replace('T', ' ')
+    },
+    open(f: FilingVO) {
+      uni.navigateTo({ url: '/pages/filing/detail?id=' + f.id })
+    },
+    goCreate() {
+      uni.navigateTo({ url: '/pages/filing/create' })
+    }
+  }
+}
+</script>
+
+<style>
+.page { padding: 16px; background-color: #f5f7fa; flex: 1; }
+.card { background-color: #ffffff; border-radius: 12px; padding: 14px; margin-bottom: 10px; }
+.row { display: flex; flex-direction: row; justify-content: space-between; align-items: center; }
+.title { font-size: 16px; color: #1f2d3d; }
+.status { font-size: 12px; color: #2b5876; }
+.time { margin-top: 8px; font-size: 13px; color: #8492a6; }
+.receipt { margin-top: 6px; font-size: 12px; color: #a0a6b0; }
+.empty { padding: 40px 0; align-items: center; }
+.tip { font-size: 13px; color: #a0a6b0; }
+.btn { margin-top: 12px; background-color: #2b5876; color: #ffffff; border-radius: 10px; font-size: 15px; }
+</style>

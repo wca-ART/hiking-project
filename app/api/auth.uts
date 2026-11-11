@@ -1,0 +1,36 @@
+// 登录 / 注册 / 个人信息
+import { get, post, put, saveTokens, clearTokens, R } from './request.uts'
+import type { TokenResponse, FilingVO } from './types.uts'
+
+export function login(username: string, password: string): Promise<R<TokenResponse>> {
+  const body: UTSJSONObject = { username: username, password: password }
+  return post<TokenResponse>('/app/auth/login', body)
+}
+
+export function register(body: UTSJSONObject): Promise<R<TokenResponse>> {
+  return post<TokenResponse>('/app/auth/register', body)
+}
+
+export function me(): Promise<R<UTSJSONObject>> {
+  return get<UTSJSONObject>('/app/me')
+}
+
+export function updatePrivacy(scope: string): Promise<R<UTSJSONObject>> {
+  const body: UTSJSONObject = { privacyScope: scope }
+  return put<UTSJSONObject>('/app/me', body)
+}
+
+// 登录成功后把 token 与用户名落本地
+export function persistLogin(t: TokenResponse, username: string): void {
+  saveTokens(t.accessToken, t.refreshToken)
+  const u: UTSJSONObject = {
+    userId: t.userId,
+    username: username,
+    role: t.role
+  }
+  uni.setStorageSync('hiking.user', JSON.stringify(u))
+}
+
+export function logout(): void {
+  clearTokens()
+}

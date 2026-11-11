@@ -1,0 +1,72 @@
+<template>
+  <view class="page">
+    <view class="head">
+      <text class="title">徒步报备</text>
+      <text class="sub">登录后即可报备行程、记录轨迹</text>
+    </view>
+
+    <view class="form">
+      <view class="field">
+        <text class="label">用户名</text>
+        <input class="input" v-model="username" placeholder="请输入用户名" :disabled="loading" />
+      </view>
+      <view class="field">
+        <text class="label">密码</text>
+        <input class="input" v-model="password" password placeholder="请输入密码" :disabled="loading" />
+      </view>
+
+      <button class="btn" :disabled="loading" @click="doLogin">{{ loading ? '登录中…' : '登录' }}</button>
+      <text class="switch" @click="toRegister">还没有账号？去注册</text>
+    </view>
+  </view>
+</template>
+
+<script lang="uts">
+import { login, persistLogin } from '@/api/auth.uts'
+import { refreshUser } from '@/store/user.uts'
+
+export default {
+  data() {
+    return {
+      username: '',
+      password: '',
+      loading: false
+    }
+  },
+  methods: {
+    doLogin() {
+      if (this.username.length === 0 || this.password.length < 8) {
+        uni.showToast({ title: '用户名不能为空，密码至少 8 位', icon: 'none' })
+        return
+      }
+      this.loading = true
+      login(this.username, this.password).then((res) => {
+        this.loading = false
+        if (!res.ok || res.data == null) {
+          uni.showToast({ title: res.message ?? '登录失败', icon: 'none' })
+          return
+        }
+        const t = res.data!
+        persistLogin(t, this.username)
+        refreshUser(t.userId, t.username, t.role)
+        uni.reLaunch({ url: '/pages/index/index' })
+      })
+    },
+    toRegister() {
+      uni.showToast({ title: '注册请先在 App 端填写实名与紧急联系人', icon: 'none' })
+    }
+  }
+}
+</script>
+
+<style>
+.page { padding: 32px 20px; background-color: #f5f7fa; flex: 1; }
+.head { margin-bottom: 28px; }
+.title { font-size: 26px; font-weight: bold; color: #1f2d3d; }
+.sub { margin-top: 8px; font-size: 13px; color: #8492a6; }
+.field { margin-bottom: 16px; }
+.label { font-size: 13px; color: #606266; margin-bottom: 6px; }
+.input { background-color: #ffffff; border-radius: 10px; padding: 12px; font-size: 15px; color: #1f2d3d; }
+.btn { margin-top: 24px; background-color: #2b5876; color: #ffffff; border-radius: 10px; font-size: 16px; }
+.switch { margin-top: 16px; font-size: 13px; color: #2b5876; text-align: center; }
+</style>
