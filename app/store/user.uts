@@ -1,17 +1,15 @@
 // 全局用户状态（uni-app x 这边用 vue 的 reactive，不引 pinia）
 import { reactive } from 'vue'
 
-export type UserState = {
-  userId: number
-  username: string
-  role: string
-  loggedIn: boolean
-}
-
-function load(): UserState {
+function load(): UTSJSONObject {
   const raw = uni.getStorageSync('hiking.user')
   if (raw == null || (raw as string).length == 0) {
-    return { userId: 0, username: '', role: '', loggedIn: false } as UserState
+    return {
+      userId: 0,
+      username: '',
+      role: '',
+      loggedIn: false
+    } as UTSJSONObject
   }
   const o = JSON.parse(raw as string) as UTSJSONObject
   return {
@@ -19,10 +17,10 @@ function load(): UserState {
     username: o.getString('username') ?? '',
     role: o.getString('role') ?? '',
     loggedIn: true
-  } as UserState
+  } as UTSJSONObject
 }
 
-export const userStore = reactive(load() as UTSJSONObject)
+export const userStore = reactive(load())
 
 // 登录页拿到 token 后调用，刷新内存态
 export function refreshUser(userId: number, username: string, role: string): void {
