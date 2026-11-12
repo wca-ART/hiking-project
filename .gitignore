@@ -53,3 +53,5 @@ deploy/backup/*.tar.gz
 # ---------- 本地启动脚本（仅本机使用，不入库） ----------
 /start-all.bat
 /stop-all.bat
+# 本地需求资料 不入库
+/需求与技术路线*.pdf
