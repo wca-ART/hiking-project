@@ -1,17 +1,25 @@
 // 路线与风险点
-import { get, R } from './request.uts'
-import type { RouteVO, RiskPointVO } from './types.uts'
+import { getRaw, R } from './request.uts'
+import type { RouteVO, RiskPointVO, RouteDetailVO } from './types.uts'
 
-export function listRoutes(): Promise<R<RouteVO[]>> {
-  return get<RouteVO[]>('/app/routes')
+export async function listRoutes(): Promise<R<RouteVO[]>> {
+  const r = await getRaw('/app/routes')
+  if (!r.ok || r.data == null) {
+    return { ok: false, message: r.message } as R<RouteVO[]>
+  }
+  return { ok: true, data: JSON.parse<RouteVO[]>(JSON.stringify(r.data))! } as R<RouteVO[]>
 }
 
-export function routeDetail(id: number): Promise<R<UTSJSONObject>> {
+export async function routeDetail(id: number): Promise<R<RouteDetailVO>> {
   // 后端返回 { route, riskPoints }
-  return get<UTSJSONObject>('/app/routes/' + id)
+  const r = await getRaw('/app/routes/' + id)
+  if (!r.ok || r.data == null) {
+    return { ok: false, message: r.message } as R<RouteDetailVO>
+  }
+  return { ok: true, data: JSON.parse<RouteDetailVO>(JSON.stringify(r.data))! } as R<RouteDetailVO>
 }
 
-export function nearbyRiskPoints(lng: number, lat: number, radius: number, routeId: number): Promise<R<RiskPointVO[]>> {
+export async function nearbyRiskPoints(lng: number, lat: number, radius: number, routeId: number): Promise<R<RiskPointVO[]>> {
   let path = '/app/risk-points/nearby?lng=' + lng + '&lat=' + lat
   if (radius > 0) {
     path = path + '&radius=' + radius
@@ -19,5 +27,9 @@ export function nearbyRiskPoints(lng: number, lat: number, radius: number, route
   if (routeId > 0) {
     path = path + '&routeId=' + routeId
   }
-  return get<RiskPointVO[]>(path)
+  const r = await getRaw(path)
+  if (!r.ok || r.data == null) {
+    return { ok: false, message: r.message } as R<RiskPointVO[]>
+  }
+  return { ok: true, data: JSON.parse<RiskPointVO[]>(JSON.stringify(r.data))! } as R<RiskPointVO[]>
 }

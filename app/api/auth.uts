@@ -1,23 +1,39 @@
 // 登录 / 注册 / 个人信息
-import { get, post, put, saveTokens, clearTokens, R } from './request.uts'
+import { getRaw, postRaw, putRaw, saveTokens, clearTokens, R } from './request.uts'
 import type { TokenResponse, FilingVO } from './types.uts'
 
-export function login(username: string, password: string): Promise<R<TokenResponse>> {
+export async function login(username: string, password: string): Promise<R<TokenResponse>> {
   const body: UTSJSONObject = { username: username, password: password }
-  return post<TokenResponse>('/app/auth/login', body)
+  const r = await postRaw('/app/auth/login', body)
+  if (!r.ok || r.data == null) {
+    return { ok: false, message: r.message } as R<TokenResponse>
+  }
+  return { ok: true, data: JSON.parse<TokenResponse>(JSON.stringify(r.data))! } as R<TokenResponse>
 }
 
-export function register(body: UTSJSONObject): Promise<R<TokenResponse>> {
-  return post<TokenResponse>('/app/auth/register', body)
+export async function register(body: UTSJSONObject): Promise<R<TokenResponse>> {
+  const r = await postRaw('/app/auth/register', body)
+  if (!r.ok || r.data == null) {
+    return { ok: false, message: r.message } as R<TokenResponse>
+  }
+  return { ok: true, data: JSON.parse<TokenResponse>(JSON.stringify(r.data))! } as R<TokenResponse>
 }
 
-export function me(): Promise<R<UTSJSONObject>> {
-  return get<UTSJSONObject>('/app/me')
+export async function me(): Promise<R<UTSJSONObject>> {
+  const r = await getRaw('/app/me')
+  if (!r.ok || r.data == null) {
+    return { ok: false, message: r.message } as R<UTSJSONObject>
+  }
+  return { ok: true, data: JSON.parse<UTSJSONObject>(JSON.stringify(r.data))! } as R<UTSJSONObject>
 }
 
-export function updatePrivacy(scope: string): Promise<R<UTSJSONObject>> {
+export async function updatePrivacy(scope: string): Promise<R<UTSJSONObject>> {
   const body: UTSJSONObject = { privacyScope: scope }
-  return put<UTSJSONObject>('/app/me', body)
+  const r = await putRaw('/app/me', body)
+  if (!r.ok || r.data == null) {
+    return { ok: false, message: r.message } as R<UTSJSONObject>
+  }
+  return { ok: true, data: JSON.parse<UTSJSONObject>(JSON.stringify(r.data))! } as R<UTSJSONObject>
 }
 
 // 登录成功后把 token 与用户名落本地

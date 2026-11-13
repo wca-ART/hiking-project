@@ -94,8 +94,13 @@ export default {
       return s
     },
     fmt(iso: string): string {
-      if (iso == null || iso.length < 16) return iso ?? '—'
-      return iso.substring(5, 16).replace('T', ' ')
+      if (iso == null || iso.length == 0) return '—'
+      const d = new Date(iso)
+      const mm = (d.getMonth() + 1) < 10 ? '0' + (d.getMonth() + 1) : '' + (d.getMonth() + 1)
+      const dd = d.getDate() < 10 ? '0' + d.getDate() : '' + d.getDate()
+      const hh = d.getHours() < 10 ? '0' + d.getHours() : '' + d.getHours()
+      const mi = d.getMinutes() < 10 ? '0' + d.getMinutes() : '' + d.getMinutes()
+      return mm + '-' + dd + ' ' + hh + ':' + mi
     },
     doSubmit() {
       submitFiling(this.id).then((res) => {

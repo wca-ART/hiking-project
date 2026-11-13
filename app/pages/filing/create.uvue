@@ -85,7 +85,9 @@ export default {
     },
     // 把「日期 + 时间 + 时长」拼成后端要的 ISO 时间
     planStartIso(): string {
-      return this.planDate + 'T' + this.startTime + ':00'
+      // 后端是 java.time.Instant，必须带时区；按手机本地时区解析后转成 ISO（UTC，带 Z）
+      const d = new Date(this.planDate + 'T' + this.startTime + ':00')
+      return d.toISOString()
     },
     planEndIso(): string {
       const h = parseInt(this.hours) as number

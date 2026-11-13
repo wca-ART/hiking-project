@@ -26,6 +26,11 @@ export type RiskPointVO = {
   distanceM?: number
 }
 
+export type RouteDetailVO = {
+  route: RouteVO
+  riskPoints: RiskPointVO[]
+}
+
 export type FilingVO = {
   id: number
   routeId?: number
@@ -37,6 +42,13 @@ export type FilingVO = {
   checkInIntervalMin: number
   nextCheckInAt?: string
   companions?: CompanionVO[]
+}
+
+export type FilingPage = {
+  total: number
+  page: number
+  size: number
+  list: FilingVO[]
 }
 
 export type CompanionVO = {

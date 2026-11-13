@@ -1,11 +1,19 @@
 // 安全预警：列表 / 回执
-import { get, post, R } from './request.uts'
+import { getRaw, postRaw, R } from './request.uts'
 import type { WarningVO } from './types.uts'
 
-export function listWarnings(): Promise<R<WarningVO[]>> {
-  return get<WarningVO[]>('/app/warnings')
+export async function listWarnings(): Promise<R<WarningVO[]>> {
+  const r = await getRaw('/app/warnings')
+  if (!r.ok || r.data == null) {
+    return { ok: false, message: r.message } as R<WarningVO[]>
+  }
+  return { ok: true, data: JSON.parse<WarningVO[]>(JSON.stringify(r.data))! } as R<WarningVO[]>
 }
 
-export function ackWarning(id: number): Promise<R<UTSJSONObject>> {
-  return post<UTSJSONObject>('/app/warnings/' + id + '/ack', {})
+export async function ackWarning(id: number): Promise<R<UTSJSONObject>> {
+  const r = await postRaw('/app/warnings/' + id + '/ack', {})
+  if (!r.ok || r.data == null) {
+    return { ok: false, message: r.message } as R<UTSJSONObject>
+  }
+  return { ok: true, data: JSON.parse<UTSJSONObject>(JSON.stringify(r.data))! } as R<UTSJSONObject>
 }

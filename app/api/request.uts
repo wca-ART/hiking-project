@@ -25,18 +25,25 @@ export function clearTokens(): void {
   uni.removeStorageSync('hiking.user')
 }
 
+// 调用方拿 message 直接弹 toast
+export type R<T> = {
+  ok: boolean
+  data?: T
+  message?: string
+}
+
+// 原始结果：data 可能是对象也可能是数组，交给各 API 函数按具体类型解析
+export type RawR = {
+  ok: boolean
+  data?: any | null
+  message?: string
+}
+
 // 后端统一返回 { code, message, data, traceId }
 type ApiResult = {
   code: number
   message: string
   data: any | null
-}
-
-// 失败结果：调用方拿 message 直接弹 toast
-export type R<T> = {
-  ok: boolean
-  data?: T
-  message?: string
 }
 
 function refreshPath(): string {
@@ -58,15 +65,19 @@ function once(path: string, method: string, body: any | null): Promise<ApiResult
       },
       success: (res) => {
         if (res.statusCode == 401) {
-          // 走到这里是拦截器之外的兜底，交给上层处理
-          resolve({ code: 40100, message: '登录已过期', data: null } as ApiResult)
+          resolve({
+            code: 40100,
+            message: '登录已过期',
+            data: null
+          } as ApiResult)
           return
         }
-        if (res.data == null) {
+        const text = JSON.stringify(res.data)
+        if (text.length == 0) {
           resolve(null)
           return
         }
-        resolve(res.data as ApiResult)
+        resolve(JSON.parse<ApiResult>(text)!)
       },
       fail: (_) => {
         resolve(null)
@@ -96,35 +107,41 @@ async function requestRaw(path: string, method: string, body: any | null): Promi
   return last
 }
 
-// 业务请求：自动用 refreshToken 续一次，仍失败则清登录态
-async function request<T>(path: string, method: string, body: any | null, retried: boolean = false): Promise<R<T>> {
+// 解 ApiResult，返回未解析的 data
+async function requestRawResult(path: string, method: string, body: any | null, retried: boolean = false): Promise<RawR> {
   const res = await requestRaw(path, method, body)
   if (res == null) {
-    return { ok: false, message: '网络不可用，请检查连接' } as R<T>
+    return { ok: false, message: '网络不可用，请检查连接' } as RawR
   }
   if (res.code == 0) {
-    return { ok: true, data: res.data as T } as R<T>
+    if (res.data == null) {
+      return { ok: true } as RawR
+    }
+    return { ok: true, data: res.data } as RawR
   }
   if (res.code == 40100 && !retried && getRefreshToken().length > 0) {
     const r = await requestRaw(refreshPath(), 'POST', null)
     if (r != null && r.code == 0) {
-      const d = r.data as UTSJSONObject
-      saveTokens(d.getString('accessToken')!, d.getString('refreshToken')!)
-      return await request<T>(path, method, body, true)
+      const d = r.data
+      if (d != null) {
+        const o = JSON.parse<UTSJSONObject>(JSON.stringify(d))!
+        saveTokens(o.getString('accessToken')!, o.getString('refreshToken')!)
+        return await requestRawResult(path, method, body, true)
+      }
     }
     clearTokens()
   }
-  return { ok: false, message: res.message } as R<T>
+  return { ok: false, message: res.message } as RawR
 }
 
-export function get<T>(path: string): Promise<R<T>> {
-  return request<T>(path, 'GET', null)
+export function getRaw(path: string): Promise<RawR> {
+  return requestRawResult(path, 'GET', null)
 }
 
-export function post<T>(path: string, body: any): Promise<R<T>> {
-  return request<T>(path, 'POST', body)
+export function postRaw(path: string, body: any): Promise<RawR> {
+  return requestRawResult(path, 'POST', body)
 }
 
-export function put<T>(path: string, body: any): Promise<R<T>> {
-  return request<T>(path, 'PUT', body)
+export function putRaw(path: string, body: any): Promise<RawR> {
+  return requestRawResult(path, 'PUT', body)
 }

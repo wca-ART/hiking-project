@@ -23,7 +23,7 @@
 
 <script lang="uts">
 import { routeDetail } from '@/api/route.uts'
-import type { RouteVO, RiskPointVO } from '@/api/types.uts'
+import type { RiskPointVO, RouteDetailVO } from '@/api/types.uts'
 
 export default {
   data() {
@@ -48,15 +48,13 @@ export default {
           uni.showToast({ title: res.message ?? '加载失败', icon: 'none' })
           return
         }
-        const o = res.data!
-        const r = o.getJSON('route') as RouteVO
-        this.name = r.name
-        this.desc = r.description ?? ''
-        this.difficulty = this.mapDifficulty(r.difficulty)
-        const m = r.distanceM ?? 0
+        const d = res.data!
+        this.name = d.route.name
+        this.desc = d.route.description ?? ''
+        this.difficulty = this.mapDifficulty(d.route.difficulty)
+        const m = d.route.distanceM ?? 0
         this.km = m > 0 ? (m / 1000).toFixed(2) + ' km' : '—'
-        const arr = o.getArray<RiskPointVO>('riskPoints')
-        this.risks = arr ?? []
+        this.risks = d.riskPoints
       })
     },
     mapDifficulty(d: string): string {

@@ -1,43 +1,75 @@
 // 报备：创建 / 列表 / 详情 / 提交 / 打卡 / 取消 / 同行人确认
-import { get, post, R } from './request.uts'
-import type { FilingVO, TrackPointPayload } from './types.uts'
+import { getRaw, postRaw, R } from './request.uts'
+import type { FilingVO, FilingPage, TrackPointPayload } from './types.uts'
 
-export function createFiling(body: UTSJSONObject): Promise<R<FilingVO>> {
-  return post<FilingVO>('/app/filings', body)
+export async function createFiling(body: UTSJSONObject): Promise<R<FilingVO>> {
+  const r = await postRaw('/app/filings', body)
+  if (!r.ok || r.data == null) {
+    return { ok: false, message: r.message } as R<FilingVO>
+  }
+  return { ok: true, data: JSON.parse<FilingVO>(JSON.stringify(r.data))! } as R<FilingVO>
 }
 
-export function listFilings(page: number, size: number): Promise<R<UTSJSONObject>> {
+export async function listFilings(page: number, size: number): Promise<R<FilingPage>> {
   // 返回 PageResult{ total, page, size, list }
-  return get<UTSJSONObject>('/app/filings?page=' + page + '&size=' + size)
+  const r = await getRaw('/app/filings?page=' + page + '&size=' + size)
+  if (!r.ok || r.data == null) {
+    return { ok: false, message: r.message } as R<FilingPage>
+  }
+  return { ok: true, data: JSON.parse<FilingPage>(JSON.stringify(r.data))! } as R<FilingPage>
 }
 
-export function filingDetail(id: number): Promise<R<FilingVO>> {
-  return get<FilingVO>('/app/filings/' + id)
+export async function filingDetail(id: number): Promise<R<FilingVO>> {
+  const r = await getRaw('/app/filings/' + id)
+  if (!r.ok || r.data == null) {
+    return { ok: false, message: r.message } as R<FilingVO>
+  }
+  return { ok: true, data: JSON.parse<FilingVO>(JSON.stringify(r.data))! } as R<FilingVO>
 }
 
-export function submitFiling(id: number): Promise<R<FilingVO>> {
-  return post<FilingVO>('/app/filings/' + id + '/submit', {})
+export async function submitFiling(id: number): Promise<R<FilingVO>> {
+  const r = await postRaw('/app/filings/' + id + '/submit', {})
+  if (!r.ok || r.data == null) {
+    return { ok: false, message: r.message } as R<FilingVO>
+  }
+  return { ok: true, data: JSON.parse<FilingVO>(JSON.stringify(r.data))! } as R<FilingVO>
 }
 
-export function cancelFiling(id: number): Promise<R<FilingVO>> {
-  return post<FilingVO>('/app/filings/' + id + '/cancel', {})
+export async function cancelFiling(id: number): Promise<R<FilingVO>> {
+  const r = await postRaw('/app/filings/' + id + '/cancel', {})
+  if (!r.ok || r.data == null) {
+    return { ok: false, message: r.message } as R<FilingVO>
+  }
+  return { ok: true, data: JSON.parse<FilingVO>(JSON.stringify(r.data))! } as R<FilingVO>
 }
 
 // 打卡返回 { nextCheckInAt }
-export function checkIn(id: number): Promise<R<UTSJSONObject>> {
-  return post<UTSJSONObject>('/app/filings/' + id + '/checkin', {})
+export async function checkIn(id: number): Promise<R<UTSJSONObject>> {
+  const r = await postRaw('/app/filings/' + id + '/checkin', {})
+  if (!r.ok || r.data == null) {
+    return { ok: false, message: r.message } as R<UTSJSONObject>
+  }
+  return { ok: true, data: JSON.parse<UTSJSONObject>(JSON.stringify(r.data))! } as R<UTSJSONObject>
 }
 
-export function confirmCompanion(id: number, accept: boolean): Promise<R<FilingVO>> {
+export async function confirmCompanion(id: number, accept: boolean): Promise<R<FilingVO>> {
   const body: UTSJSONObject = { accept: accept }
-  return post<FilingVO>('/app/filings/' + id + '/companions/confirm', body)
+  const r = await postRaw('/app/filings/' + id + '/companions/confirm', body)
+  if (!r.ok || r.data == null) {
+    return { ok: false, message: r.message } as R<FilingVO>
+  }
+  return { ok: true, data: JSON.parse<FilingVO>(JSON.stringify(r.data))! } as R<FilingVO>
 }
 
 // 轨迹批量上报：后端按 clientPointId 幂等去重
-export function uploadTrackPoints(filingId: number, points: TrackPointPayload[]): Promise<R<UTSJSONObject>> {
+export async function uploadTrackPoints(filingId: number, points: TrackPointPayload[]): Promise<R<UTSJSONObject>> {
   const body: UTSJSONObject = {
     filingId: filingId,
     points: points
   }
-  return post<UTSJSONObject>('/app/tracks/points', body)
+  const r = await postRaw('/app/tracks/points', body)
+  if (!r.ok || r.data == null) {
+    return { ok: false, message: r.message } as R<UTSJSONObject>
+  }
+  return { ok: true, data: JSON.parse<UTSJSONObject>(JSON.stringify(r.data))! } as R<UTSJSONObject>
 }
