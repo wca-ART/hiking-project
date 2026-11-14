@@ -97,7 +97,7 @@ export default {
       return end.toISOString()
     },
     save(submit: boolean) {
-      if (this.routes.length === 0) {
+      if (this.routes.length == 0) {
         uni.showToast({ title: '请先在管理端录入路线', icon: 'none' })
         return
       }
@@ -108,7 +108,7 @@ export default {
         planEndAt: this.planEndIso(),
         checkInIntervalMin: isNaN(interval) ? 30 : interval,
         remark: this.remark,
-        companionUsernames: this.companions.length === 0 ? [] : this.companions.split(','),
+        companionUsernames: this.companions.length == 0 ? [] : this.companions.split(','),
         submit: submit
       }
       this.saving = true

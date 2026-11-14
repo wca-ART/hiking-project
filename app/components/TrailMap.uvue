@@ -4,7 +4,7 @@
          在那之前用 SVG-less 的简易比例路径占位，保证页面不白屏 -->
     <view class="canvas">
       <view v-for="(seg, i) in segments" :key="i" class="seg" :style="seg"></view>
-      <view v-if="line.length === 0" class="empty">
+      <view v-if="line.length == 0" class="empty">
         <text class="empty-text">还没有轨迹</text>
       </view>
       <view v-else class="marker" :style="markerStyle"></view>
@@ -31,7 +31,7 @@ export default {
   computed: {
     bounds(): number[] {
       const pts = this.line as TrailPoint[]
-      if (pts.length === 0) {
+      if (pts.length == 0) {
         return [0, 0, 0, 0]
       }
       let minLng = pts[0].lng
@@ -52,8 +52,8 @@ export default {
         return [] as any[]
       }
       const b = this.bounds
-      const spanLng = b[2] - b[0] === 0 ? 0.0001 : b[2] - b[0]
-      const spanLat = b[3] - b[1] === 0 ? 0.0001 : b[3] - b[1]
+      const spanLng = b[2] - b[0] == 0 ? 0.0001 : b[2] - b[0]
+      const spanLat = b[3] - b[1] == 0 ? 0.0001 : b[3] - b[1]
       const out: any[] = []
       for (let i = 0; i < pts.length - 1; i++) {
         const x1 = ((pts[i].lng - b[0]) / spanLng) * 320
@@ -75,12 +75,12 @@ export default {
     },
     markerStyle(): any {
       const pts = this.line as TrailPoint[]
-      if (pts.length === 0) {
+      if (pts.length == 0) {
         return {} as any
       }
       const b = this.bounds
-      const spanLng = b[2] - b[0] === 0 ? 0.0001 : b[2] - b[0]
-      const spanLat = b[3] - b[1] === 0 ? 0.0001 : b[3] - b[1]
+      const spanLng = b[2] - b[0] == 0 ? 0.0001 : b[2] - b[0]
+      const spanLat = b[3] - b[1] == 0 ? 0.0001 : b[3] - b[1]
       const last = pts[pts.length - 1]
       return {
         left: (((last.lng - b[0]) / spanLng) * 320) + 'px',

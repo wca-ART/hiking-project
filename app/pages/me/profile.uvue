@@ -2,7 +2,7 @@
   <view class="page">
     <view class="card">
       <text class="name">{{ user.username }}</text>
-      <text class="role">{{ user.role === 'ADMIN' ? '管理员' : '出行者' }}</text>
+      <text class="role">{{ user.role == 'ADMIN' ? '管理员' : '出行者' }}</text>
     </view>
 
     <view class="cell" @click="go('/pages/filing/history')">

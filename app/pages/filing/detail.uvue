@@ -73,24 +73,24 @@ export default {
         this.companions = this.filing.companions ?? []
         const s = this.filing.status
         this.statusText = this.mapStatus(s)
-        this.canSubmit = s === 'DRAFT' || s === 'SUBMITTED'
-        this.canCheckIn = s === 'FILED' || s === 'ONGOING'
+        this.canSubmit = s == 'DRAFT' || s == 'SUBMITTED'
+        this.canCheckIn = s == 'FILED' || s == 'ONGOING'
         this.canTrack = this.canCheckIn
       })
     },
     mapStatus(s: string): string {
-      if (s === 'DRAFT') return '草稿'
-      if (s === 'SUBMITTED') return '已提交待确认'
-      if (s === 'FILED') return '已备案'
-      if (s === 'ONGOING') return '行程进行中'
-      if (s === 'DONE') return '已完成'
-      if (s === 'CANCELED') return '已取消'
+      if (s == 'DRAFT') return '草稿'
+      if (s == 'SUBMITTED') return '已提交待确认'
+      if (s == 'FILED') return '已备案'
+      if (s == 'ONGOING') return '行程进行中'
+      if (s == 'DONE') return '已完成'
+      if (s == 'CANCELED') return '已取消'
       return s
     },
     companionText(s: string): string {
-      if (s === 'PENDING') return '待确认'
-      if (s === 'CONFIRMED') return '已确认'
-      if (s === 'DECLINED') return '已拒绝'
+      if (s == 'PENDING') return '待确认'
+      if (s == 'CONFIRMED') return '已确认'
+      if (s == 'DECLINED') return '已拒绝'
       return s
     },
     fmt(iso: string): string {

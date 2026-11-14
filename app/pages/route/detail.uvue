@@ -12,7 +12,7 @@
         <text class="risk-name">{{ typeText(p.type) }}</text>
         <text class="risk-level">{{ levelText(p.level) }}</text>
       </view>
-      <view v-if="risks.length === 0">
+      <view v-if="risks.length == 0">
         <text class="tip">这条线暂时没有登记风险点</text>
       </view>
     </view>
@@ -58,24 +58,24 @@ export default {
       })
     },
     mapDifficulty(d: string): string {
-      if (d === 'EASY') return '轻松'
-      if (d === 'MEDIUM') return '中等'
-      if (d === 'HARD') return '困难'
-      if (d === 'EXTREME') return '极难'
+      if (d == 'EASY') return '轻松'
+      if (d == 'MEDIUM') return '中等'
+      if (d == 'HARD') return '困难'
+      if (d == 'EXTREME') return '极难'
       return d
     },
     typeText(t: string): string {
-      if (t === 'ROCKFALL') return '落石'
-      if (t === 'LANDSLIDE') return '滑坡'
-      if (t === 'FLASH_FLOOD') return '山洪'
-      if (t === 'STEEP') return '陡坡'
-      if (t === 'ANIMAL') return '野兽'
-      if (t === 'LOST_SIGNAL') return '无信号'
+      if (t == 'ROCKFALL') return '落石'
+      if (t == 'LANDSLIDE') return '滑坡'
+      if (t == 'FLASH_FLOOD') return '山洪'
+      if (t == 'STEEP') return '陡坡'
+      if (t == 'ANIMAL') return '野兽'
+      if (t == 'LOST_SIGNAL') return '无信号'
       return '其他'
     },
     levelText(l: string): string {
-      if (l === 'HIGH') return '高'
-      if (l === 'MEDIUM') return '中'
+      if (l == 'HIGH') return '高'
+      if (l == 'MEDIUM') return '中'
       return '低'
     },
     showRisk(p: RiskPointVO) {

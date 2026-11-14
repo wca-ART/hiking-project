@@ -35,7 +35,7 @@ export default {
   },
   methods: {
     doLogin() {
-      if (this.username.length === 0 || this.password.length < 8) {
+      if (this.username.length == 0 || this.password.length < 8) {
         uni.showToast({ title: '用户名不能为空，密码至少 8 位', icon: 'none' })
         return
       }

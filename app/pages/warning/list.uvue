@@ -3,17 +3,17 @@
     <view v-for="w in list" :key="w.id" class="card">
       <view class="row">
         <text class="title">{{ w.title }}</text>
-        <text class="level" v-if="w.level === 'HIGH'">高</text>
+        <text class="level" v-if="w.level == 'HIGH'">高</text>
         <text class="level mid" v-else>中</text>
       </view>
       <text class="content">{{ w.content ?? '' }}</text>
       <view class="row bottom">
         <text class="time">{{ fmt(w.publishedAt) }}</text>
-        <text v-if="w.acked === true" class="acked">已读</text>
+        <text v-if="w.acked == true" class="acked">已读</text>
         <text v-else class="unacked" @click="ack(w)">标为已读</text>
       </view>
     </view>
-    <view v-if="list.length === 0" class="empty">
+    <view v-if="list.length == 0" class="empty">
       <text class="tip">当前没有生效中的预警</text>
     </view>
   </view>

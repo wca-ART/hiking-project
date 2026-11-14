@@ -14,7 +14,7 @@
         </view>
         <text class="arrow">›</text>
       </view>
-      <view v-if="routes.length === 0" class="empty">
+      <view v-if="routes.length == 0" class="empty">
         <text class="empty-text">还没有可选路线，去管理端先录一条</text>
       </view>
     </view>
@@ -38,7 +38,7 @@ export default {
     }
   },
   onShow() {
-    if (getToken().length === 0) {
+    if (getToken().length == 0) {
       uni.reLaunch({ url: '/pages/login/login' })
       return
     }
@@ -58,10 +58,10 @@ export default {
       uni.navigateTo({ url: '/pages/route/detail?id=' + r.id })
     },
     difficultyText(d: string): string {
-      if (d === 'EASY') return '轻松'
-      if (d === 'MEDIUM') return '中等'
-      if (d === 'HARD') return '困难'
-      if (d === 'EXTREME') return '极难'
+      if (d == 'EASY') return '轻松'
+      if (d == 'MEDIUM') return '中等'
+      if (d == 'HARD') return '困难'
+      if (d == 'EXTREME') return '极难'
       return d
     },
     km(m: number): string {
