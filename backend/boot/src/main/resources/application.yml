@@ -12,9 +12,9 @@ spring:
     # 关掉它免得启动时打印那句容易误会的 "Using generated security password"。
     exclude: org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/hiking}
-    username: ${DB_USER:hiking}
-    password: ${DB_PASSWORD:hiking}
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/徒步报备}
+    username: ${DB_USER:postgres}
+    password: ${DB_PASSWORD:123456}
     hikari:
       maximum-pool-size: 10
   jpa:

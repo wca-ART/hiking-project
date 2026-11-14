@@ -1,5 +1,6 @@
 // 统一请求封装：注入 token、解 ApiResult、401 清登录态、弱网重试
-import { BASE_URL, MAX_RETRY, RETRY_DELAY_MS } from './env.uts'
+import { BASE_URL, MAX_RETRY, RETRY_DELAY_MS, USE_MOCK } from './env.uts'
+import { mockRequest } from './mock/index.uts'
 
 const TOKEN_KEY: string = 'hiking.token'
 const REFRESH_KEY: string = 'hiking.refresh'
@@ -39,6 +40,20 @@ export type R<T> = {
   message?: string
 }
 
+// 全局网络异常兜底：同一波并发请求只弹一次，避免首页同时请求多个接口时刷屏。
+// 延迟 60ms 是为了让页面自己的业务 toast 先出现，再由这条统一提示覆盖。
+let lastFriendlyToastAt: number = 0
+
+function showFriendlyToast(message: string): void {
+  const now = Date.now()
+  // 统一转 Double，避免 UTS 在 Android 上对 Int/Double 的减法类型挑剔。
+  if ((now as number).toDouble() - (lastFriendlyToastAt as number).toDouble() < 1500.0) return
+  lastFriendlyToastAt = now
+  setTimeout(() => {
+    uni.showToast({ title: message, icon: 'none', duration: 2200 })
+  }, 60)
+}
+
 function refreshPath(): string {
   const rt = getRefreshToken()
   return '/app/auth/refresh?refreshToken=' + encodeURIComponent(rt)
@@ -60,6 +75,11 @@ function once(path: string, method: string, body: any | null): Promise<ApiResult
         if (res.statusCode == 401) {
           // 走到这里是拦截器之外的兜底，交给上层处理
           resolve({ code: 40100, message: '登录已过期', data: null } as ApiResult)
+          return
+        }
+        // 5xx 不把后端 HTML/空响应强转成 ApiResult，统一走友好提示。
+        if (res.statusCode >= 500) {
+          resolve({ code: 50000, message: '服务器开小差了，请稍后再试', data: null } as ApiResult)
           return
         }
         if (res.data == null) {
@@ -98,12 +118,29 @@ async function requestRaw(path: string, method: string, body: any | null): Promi
 
 // 业务请求：自动用 refreshToken 续一次，仍失败则清登录态
 async function request<T>(path: string, method: string, body: any | null, retried: boolean = false): Promise<R<T>> {
+  // P0–P3：Mock 分流。返回值与后端同构，页面层完全无感。
+  if (USE_MOCK) {
+    const mr = await mockRequest(method, path, body)
+    if (mr.code == 0) {
+      return { ok: true, data: mr.data as T } as R<T>
+    }
+    return { ok: false, message: mr.message } as R<T>
+  }
+
   const res = await requestRaw(path, method, body)
   if (res == null) {
-    return { ok: false, message: '网络不可用，请检查连接' } as R<T>
+    const msg = '网络不给力，请稍后再试'
+    showFriendlyToast(msg)
+    return { ok: false, message: msg } as R<T>
   }
   if (res.code == 0) {
     return { ok: true, data: res.data as T } as R<T>
+  }
+  // HTTP 5xx 已在 once() 里转成 50000；这里也兼容后端直接返回 code=500。
+  if (res.code == 50000 || res.code == 500) {
+    const msg = '服务器开小差了，请稍后再试'
+    showFriendlyToast(msg)
+    return { ok: false, message: msg } as R<T>
   }
   if (res.code == 40100 && !retried && getRefreshToken().length > 0) {
     const r = await requestRaw(refreshPath(), 'POST', null)
@@ -112,9 +149,19 @@ async function request<T>(path: string, method: string, body: any | null, retrie
       saveTokens(d.getString('accessToken')!, d.getString('refreshToken')!)
       return await request<T>(path, method, body, true)
     }
+    // 刷新时断网/超时不要清 token，否则用户会被误踢回登录页。
+    if (r == null) {
+      const netMsg = '网络不给力，请稍后再试'
+      showFriendlyToast(netMsg)
+      return { ok: false, message: netMsg } as R<T>
+    }
     clearTokens()
+    const msg = '登录已过期，请重新登录'
+    showFriendlyToast(msg)
+    return { ok: false, message: msg } as R<T>
   }
-  return { ok: false, message: res.message } as R<T>
+  const msg = res.message != null && res.message.length > 0 ? res.message : '请求失败，请稍后再试'
+  return { ok: false, message: msg } as R<T>
 }
 
 export function get<T>(path: string): Promise<R<T>> {
@@ -127,4 +174,8 @@ export function post<T>(path: string, body: any): Promise<R<T>> {
 
 export function put<T>(path: string, body: any): Promise<R<T>> {
   return request<T>(path, 'PUT', body)
+}
+
+export function del<T>(path: string): Promise<R<T>> {
+  return request<T>(path, 'DELETE', null)
 }

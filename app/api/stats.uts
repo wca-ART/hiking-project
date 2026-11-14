@@ -1,0 +1,19 @@
+// 「我的」数据看板：Mock 从已完成报备里实时汇总。
+import { get, R } from './request.uts'
+import type { DashboardStats } from './types.uts'
+
+function parseStats(o: UTSJSONObject): DashboardStats {
+  return {
+    totalDistanceM: o.getNumber('totalDistanceM') ?? 0,
+    checkInCount: o.getNumber('checkInCount') ?? 0,
+    completedCount: o.getNumber('completedCount') ?? 0
+  } as DashboardStats
+}
+
+export async function getStats(): Promise<R<DashboardStats>> {
+  const res = await get<UTSJSONObject>('/app/stats')
+  if (!res.ok || res.data == null) {
+    return { ok: false, message: res.message ?? '统计数据加载失败' } as R<DashboardStats>
+  }
+  return { ok: true, data: parseStats(res.data!) } as R<DashboardStats>
+}

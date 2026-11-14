@@ -1,9 +1,16 @@
 <template>
-  <view class="page">
+  <view class="page-root" :style="'height:' + pageHeight">
+    <scroll-view scroll-y="true" style="height: 100%; flex: 1; width: 100%;">
+    <view class="page-content">
     <view class="card">
       <text class="title">{{ name }}</text>
       <text class="sub">{{ difficulty }} · {{ km }} · 风险点 {{ risks.length }} 处</text>
       <text class="desc">{{ desc }}</text>
+    </view>
+
+    <view class="card">
+      <text class="card-title">路线示意</text>
+      <TrailMap :plan-line="planLine" :markers="markers" mode="preview" />
     </view>
 
     <view class="card">
@@ -12,33 +19,47 @@
         <text class="risk-name">{{ typeText(p.type) }}</text>
         <text class="risk-level">{{ levelText(p.level) }}</text>
       </view>
-      <view v-if="risks.length === 0">
+      <view v-if="risks.length == 0">
         <text class="tip">这条线暂时没有登记风险点</text>
       </view>
     </view>
 
     <button class="btn" @click="goCreate">按这条线报备</button>
   </view>
+  </scroll-view>
+  </view>
 </template>
 
 <script lang="uts">
 import { routeDetail } from '@/api/route.uts'
-import type { RouteVO, RiskPointVO } from '@/api/types.uts'
+import { ensureLoggedIn } from '@/utils/guard.uts'
+import TrailMap from '@/components/TrailMap.uvue'
+import type { RiskPointVO } from '@/api/types.uts'
+import type { MapPoint, MapMarker } from '@/api/map-adapter.uts'
 
 export default {
+  components: { TrailMap },
   data() {
     return {
+      pageHeight: (uni.getSystemInfoSync().windowHeight as number) + 'px',
       id: 0,
       name: '',
       desc: '',
       difficulty: '',
       km: '—',
+      planLine: [] as MapPoint[],
+      markers: [] as MapMarker[],
       risks: [] as RiskPointVO[]
     }
   },
   onLoad(opt: OnLoadOptions) {
+    if (!ensureLoggedIn()) return
     const raw = opt.get('id')
     this.id = raw == null ? 0 : parseInt(raw as string) as number
+    if (this.id <= 0) {
+      uni.showToast({ title: '缺少路线 ID', icon: 'none' })
+      return
+    }
     this.load()
   },
   methods: {
@@ -48,36 +69,60 @@ export default {
           uni.showToast({ title: res.message ?? '加载失败', icon: 'none' })
           return
         }
-        const o = res.data!
-        const r = o.getJSON('route') as RouteVO
+        const r = res.data!
         this.name = r.name
-        this.desc = r.description ?? ''
+        this.desc = r.description
         this.difficulty = this.mapDifficulty(r.difficulty)
-        const m = r.distanceM ?? 0
-        this.km = m > 0 ? (m / 1000).toFixed(2) + ' km' : '—'
-        const arr = o.getArray<RiskPointVO>('riskPoints')
-        this.risks = arr ?? []
+        this.km = r.distanceM > 0 ? (r.distanceM / 1000).toFixed(2) + ' km' : '—'
+        this.planLine = this.toMapPoints(r.line)
+        this.risks = r.riskPoints
+        this.markers = this.toMarkers(r.riskPoints)
       })
     },
+    toMapPoints(raw: number[][]): MapPoint[] {
+      const out: MapPoint[] = []
+      for (let i = 0; i < raw.length; i++) {
+        const p = raw[i]
+        if (p.length >= 2) {
+          out.push({ lng: p[0], lat: p[1] } as MapPoint)
+        }
+      }
+      return out
+    },
+    toMarkers(risks: RiskPointVO[]): MapMarker[] {
+      const out: MapMarker[] = []
+      for (let i = 0; i < risks.length; i++) {
+        const r = risks[i]
+        out.push({
+          id: r.id,
+          lng: r.lng,
+          lat: r.lat,
+          kind: 'risk',
+          title: this.typeText(r.type) + ' · ' + this.levelText(r.level),
+          level: r.level
+        } as MapMarker)
+      }
+      return out
+    },
     mapDifficulty(d: string): string {
-      if (d === 'EASY') return '轻松'
-      if (d === 'MEDIUM') return '中等'
-      if (d === 'HARD') return '困难'
-      if (d === 'EXTREME') return '极难'
+      if (d == 'EASY') return '轻松'
+      if (d == 'MEDIUM') return '中等'
+      if (d == 'HARD') return '困难'
+      if (d == 'EXTREME') return '极难'
       return d
     },
     typeText(t: string): string {
-      if (t === 'ROCKFALL') return '落石'
-      if (t === 'LANDSLIDE') return '滑坡'
-      if (t === 'FLASH_FLOOD') return '山洪'
-      if (t === 'STEEP') return '陡坡'
-      if (t === 'ANIMAL') return '野兽'
-      if (t === 'LOST_SIGNAL') return '无信号'
+      if (t == 'ROCKFALL') return '落石'
+      if (t == 'LANDSLIDE') return '滑坡'
+      if (t == 'FLASH_FLOOD') return '山洪'
+      if (t == 'STEEP') return '陡坡'
+      if (t == 'ANIMAL') return '野兽'
+      if (t == 'LOST_SIGNAL') return '无信号'
       return '其他'
     },
     levelText(l: string): string {
-      if (l === 'HIGH') return '高'
-      if (l === 'MEDIUM') return '中'
+      if (l == 'HIGH') return '高'
+      if (l == 'MEDIUM') return '中'
       return '低'
     },
     showRisk(p: RiskPointVO) {
@@ -88,14 +133,15 @@ export default {
       })
     },
     goCreate() {
-      uni.navigateTo({ url: '/pages/filing/create' })
+      uni.navigateTo({ url: '/pages/filing/create?routeId=' + this.id })
     }
   }
 }
 </script>
 
 <style>
-.page { padding: 16px; background-color: #f5f7fa; flex: 1; }
+.page-root { display: flex; flex-direction: column; width: 100%; background-color: #f5f7fa; }
+.page-content { box-sizing: border-box; padding: 16px; background-color: #f5f7fa; }
 .card { background-color: #ffffff; border-radius: 12px; padding: 16px; margin-bottom: 12px; }
 .title { font-size: 20px; font-weight: bold; color: #1f2d3d; }
 .sub { margin-top: 8px; font-size: 13px; color: #8492a6; }

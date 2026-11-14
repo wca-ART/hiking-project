@@ -9,8 +9,16 @@
       "style": { "navigationBarTitleText": "登录" }
     },
     {
+      "path": "pages/register/register",
+      "style": { "navigationBarTitleText": "注册" }
+    },
+    {
       "path": "pages/route/detail",
       "style": { "navigationBarTitleText": "路线详情" }
+    },
+    {
+      "path": "pages/route/custom",
+      "style": { "navigationBarTitleText": "自定义路线" }
     },
     {
       "path": "pages/filing/create",
@@ -22,7 +30,7 @@
     },
     {
       "path": "pages/filing/history",
-      "style": { "navigationBarTitleText": "历史报备" }
+      "style": { "navigationBarTitleText": "我的报备" }
     },
     {
       "path": "pages/track/live",
@@ -45,6 +53,30 @@
       "style": { "navigationBarTitleText": "我的" }
     }
   ],
+  "tabBar": {
+    "color": "#8492A6",
+    "selectedColor": "#2B5876",
+    "backgroundColor": "#FFFFFF",
+    "borderStyle": "black",
+    "list": [
+      {
+        "pagePath": "pages/index/index",
+        "text": "首页"
+      },
+      {
+        "pagePath": "pages/filing/history",
+        "text": "报备"
+      },
+      {
+        "pagePath": "pages/warning/list",
+        "text": "预警"
+      },
+      {
+        "pagePath": "pages/me/profile",
+        "text": "我的"
+      }
+    ]
+  },
   "globalStyle": {
     "navigationBarTextStyle": "white",
     "navigationBarTitleText": "徒步报备",

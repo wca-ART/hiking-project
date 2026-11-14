@@ -1,14 +1,85 @@
 // 路线与风险点
 import { get, R } from './request.uts'
-import type { RouteVO, RiskPointVO } from './types.uts'
+import { USE_MOCK } from './env.uts'
+import { mockRouteDetail, mockCreateRoute } from './mock/index.uts'
+import type { RouteVO, RouteDetailVO, RiskPointVO } from './types.uts'
 
 export function listRoutes(): Promise<R<RouteVO[]>> {
   return get<RouteVO[]>('/app/routes')
 }
 
-export function routeDetail(id: number): Promise<R<UTSJSONObject>> {
-  // 后端返回 { route, riskPoints }
-  return get<UTSJSONObject>('/app/routes/' + id)
+// 把后端 JSON 里的 line: [[lng,lat], ...] 搬成 number[][]。
+// 不直接 get<RouteDetailVO>，避免 UTSJSONObject -> 自定义类型 的运行时强转。
+function parseLine(o: UTSJSONObject): number[][] {
+  const out: number[][] = []
+  // UTS 的 getArray 不带泛型参数；取出来是 Array<any>。
+  const arr = o.getArray('line')
+  if (arr == null) return out
+  for (let i = 0; i < arr!.length; i++) {
+    // line 的元素本身是 [lng, lat] 数组，不是对象。
+    const pair = arr![i] as Array<any>
+    const lng = pair[0] != null ? (pair[0] as number) : 0
+    const lat = pair[1] != null ? (pair[1] as number) : 0
+    out.push([lng, lat])
+  }
+  return out
+}
+
+function parseRiskPoints(o: UTSJSONObject): RiskPointVO[] {
+  const out: RiskPointVO[] = []
+  const arr = o.getArray('riskPoints')
+  if (arr == null) return out
+  for (let i = 0; i < arr!.length; i++) {
+    const x = arr![i] as UTSJSONObject
+    out.push({
+      id: x.getNumber('id') ?? 0,
+      routeId: x.getNumber('routeId') ?? 0,
+      type: x.getString('type') ?? '',
+      level: x.getString('level') ?? '',
+      lng: x.getNumber('lng') ?? 0,
+      lat: x.getNumber('lat') ?? 0,
+      description: x.getString('description') ?? ''
+    } as RiskPointVO)
+  }
+  return out
+}
+
+export async function routeDetail(id: number): Promise<R<RouteDetailVO>> {
+  // Mock 直接拿强类型对象；真实模式再解析后端 JSON。
+  if (USE_MOCK) {
+    const mock = mockRouteDetail(id)
+    if (mock == null) {
+      return { ok: false, message: '路线不存在' } as R<RouteDetailVO>
+    }
+    return { ok: true, data: mock } as R<RouteDetailVO>
+  }
+  const res = await get<UTSJSONObject>('/app/routes/' + id)
+  if (!res.ok || res.data == null) {
+    return { ok: false, message: res.message ?? '路线加载失败' } as R<RouteDetailVO>
+  }
+  const o = res.data!
+  const detail: RouteDetailVO = {
+    id: o.getNumber('id') ?? id,
+    name: o.getString('name') ?? '',
+    difficulty: o.getString('difficulty') ?? '',
+    description: o.getString('description') ?? '',
+    distanceM: o.getNumber('distanceM') ?? 0,
+    line: parseLine(o),
+    riskPoints: parseRiskPoints(o)
+  } as RouteDetailVO
+  return { ok: true, data: detail } as R<RouteDetailVO>
+}
+
+// 自定义路线目前只在 Mock 中落库；真实后端契约暂未开放 App 端新增路线接口。
+export async function createRoute(body: UTSJSONObject): Promise<R<RouteVO>> {
+  if (USE_MOCK) {
+    const r = mockCreateRoute(body)
+    if (r == null) {
+      return { ok: false, message: '路线名称或折线不完整' } as R<RouteVO>
+    }
+    return { ok: true, data: r } as R<RouteVO>
+  }
+  return { ok: false, message: '自定义路线接口尚未开放，请联系管理员' } as R<RouteVO>
 }
 
 export function nearbyRiskPoints(lng: number, lat: number, radius: number, routeId: number): Promise<R<RiskPointVO[]>> {

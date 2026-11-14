@@ -19,23 +19,23 @@ export default {
   },
   computed: {
     tone(): string {
-      if (this.level === 'HIGH') return 'high'
-      if (this.level === 'MEDIUM') return 'mid'
+      if (this.level == 'HIGH') return 'high'
+      if (this.level == 'MEDIUM') return 'mid'
       return 'low'
     },
     typeText(): string {
       const t = this.type
-      if (t === 'ROCKFALL') return '落石'
-      if (t === 'LANDSLIDE') return '滑坡'
-      if (t === 'FLASH_FLOOD') return '山洪'
-      if (t === 'STEEP') return '陡坡'
-      if (t === 'ANIMAL') return '野兽'
-      if (t === 'LOST_SIGNAL') return '无信号'
+      if (t == 'ROCKFALL') return '落石'
+      if (t == 'LANDSLIDE') return '滑坡'
+      if (t == 'FLASH_FLOOD') return '山洪'
+      if (t == 'STEEP') return '陡坡'
+      if (t == 'ANIMAL') return '野兽'
+      if (t == 'LOST_SIGNAL') return '无信号'
       return '其他'
     },
     levelText(): string {
-      if (this.level === 'HIGH') return '高风险'
-      if (this.level === 'MEDIUM') return '中风险'
+      if (this.level == 'HIGH') return '高风险'
+      if (this.level == 'MEDIUM') return '中风险'
       return '低风险'
     }
   }

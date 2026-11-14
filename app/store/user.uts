@@ -1,6 +1,5 @@
-// 全局用户状态（uni-app x 这边用 vue 的 reactive，不引 pinia）
-import { reactive } from 'vue'
-
+// 全局用户状态：直接用带类型的 UserState，避免 UserState -> UTSJSONObject 的运行时强转。
+// 页面在登录后重新创建，读取的就是 refreshUser 写入后的同一对象，不需要额外响应式包装。
 export type UserState = {
   userId: number
   username: string
@@ -22,7 +21,7 @@ function load(): UserState {
   } as UserState
 }
 
-export const userStore = reactive(load() as UTSJSONObject)
+export const userStore: UserState = load()
 
 // 登录页拿到 token 后调用，刷新内存态
 export function refreshUser(userId: number, username: string, role: string): void {

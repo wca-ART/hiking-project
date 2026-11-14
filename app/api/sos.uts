@@ -1,0 +1,27 @@
+// SOS 紧急求助：只发位置和报备 ID，不依赖地图 SDK。
+import { post, R } from './request.uts'
+import type { SosResult } from './types.uts'
+
+function parseSos(o: UTSJSONObject): SosResult {
+  return {
+    id: o.getNumber('id') ?? 0,
+    filingId: o.getNumber('filingId') ?? 0,
+    lng: o.getNumber('lng') ?? 0,
+    lat: o.getNumber('lat') ?? 0,
+    sentAt: o.getString('sentAt') ?? '',
+    sharedTo: o.getString('sharedTo') ?? '紧急联系人'
+  } as SosResult
+}
+
+export async function sendSos(filingId: number, lng: number, lat: number): Promise<R<SosResult>> {
+  const body: UTSJSONObject = {
+    filingId: filingId,
+    lng: lng,
+    lat: lat
+  }
+  const res = await post<UTSJSONObject>('/app/sos', body)
+  if (!res.ok || res.data == null) {
+    return { ok: false, message: res.message ?? '求救信号发送失败' } as R<SosResult>
+  }
+  return { ok: true, data: parseSos(res.data!) } as R<SosResult>
+}

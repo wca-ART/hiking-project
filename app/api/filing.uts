@@ -1,14 +1,14 @@
 // 报备：创建 / 列表 / 详情 / 提交 / 打卡 / 取消 / 同行人确认
-import { get, post, R } from './request.uts'
-import type { FilingVO, TrackPointPayload } from './types.uts'
+import { get, post, del, R } from './request.uts'
+import type { FilingVO, FilingPage, TrackPointPayload } from './types.uts'
 
 export function createFiling(body: UTSJSONObject): Promise<R<FilingVO>> {
   return post<FilingVO>('/app/filings', body)
 }
 
-export function listFilings(page: number, size: number): Promise<R<UTSJSONObject>> {
+export function listFilings(page: number, size: number): Promise<R<FilingPage>> {
   // 返回 PageResult{ total, page, size, list }
-  return get<UTSJSONObject>('/app/filings?page=' + page + '&size=' + size)
+  return get<FilingPage>('/app/filings?page=' + page + '&size=' + size)
 }
 
 export function filingDetail(id: number): Promise<R<FilingVO>> {
@@ -21,6 +21,10 @@ export function submitFiling(id: number): Promise<R<FilingVO>> {
 
 export function cancelFiling(id: number): Promise<R<FilingVO>> {
   return post<FilingVO>('/app/filings/' + id + '/cancel', {})
+}
+
+export function deleteFiling(id: number): Promise<R<UTSJSONObject>> {
+  return del<UTSJSONObject>('/app/filings/' + id)
 }
 
 // 打卡返回 { nextCheckInAt }

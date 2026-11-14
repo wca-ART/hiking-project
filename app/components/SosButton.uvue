@@ -1,0 +1,130 @@
+<template>
+  <view class="sos-root">
+    <view class="sos-float" @click="open">
+      <text class="sos-icon">SOS</text>
+      <text class="sos-label">紧急求助</text>
+    </view>
+
+    <view v-if="visible" class="sos-mask" @touchmove.stop.prevent="noop">
+      <view class="sos-dialog">
+        <text class="sos-title">紧急求助</text>
+        <text class="sos-count">{{ seconds }} 秒后自动发送</text>
+        <text class="sos-desc">将把当前位置共享给紧急联系人，请确认周围安全。</text>
+        <view class="sos-actions">
+          <button class="sos-cancel" :disabled="sending" @click="cancel">取消</button>
+          <button class="sos-send" :disabled="sending" @click="sendNow">{{ sending ? '发送中…' : '立即求助' }}</button>
+        </view>
+      </view>
+    </view>
+  </view>
+</template>
+
+<script lang="uts">
+import { sendSos } from '@/api/sos.uts'
+
+export default {
+  props: {
+    filingId: { type: Number, default: 0 },
+    lng: { type: Number, default: 0 },
+    lat: { type: Number, default: 0 }
+  },
+  data() {
+    return {
+      visible: false as boolean,
+      sending: false as boolean,
+      seconds: 10 as number,
+      timer: null as number | null,
+      sendLng: 0.0 as number,
+      sendLat: 0.0 as number
+    }
+  },
+  unmounted() {
+    this.stopTimer()
+  },
+  methods: {
+    noop() {},
+    open() {
+      if (this.visible) return
+      this.visible = true
+      this.sending = false
+      this.seconds = 10
+      this.sendLng = this.lng as number
+      this.sendLat = this.lat as number
+      this.resolveLocation()
+      this.vibrate()
+      this.startTimer()
+    },
+    resolveLocation() {
+      // 用系统定位补一次当前坐标；失败就保留页面传入的轨迹点/路线起点。
+      uni.getLocation({
+        type: 'wgs84',
+        success: (loc) => {
+          this.sendLng = loc.longitude
+          this.sendLat = loc.latitude
+        },
+        fail: (_) => {}
+      })
+    },
+    vibrate() {
+      uni.vibrateLong({
+        success: (_) => {},
+        fail: (_) => {}
+      })
+    },
+    startTimer() {
+      this.stopTimer()
+      this.timer = setInterval(() => {
+        this.seconds = this.seconds - 1
+        if (this.seconds <= 0) {
+          this.sendNow()
+        }
+      }, 1000)
+    },
+    stopTimer() {
+      if (this.timer != null) {
+        clearInterval(this.timer as number)
+        this.timer = null
+      }
+    },
+    cancel() {
+      if (this.sending) return
+      this.stopTimer()
+      this.visible = false
+    },
+    sendNow() {
+      if (this.sending) return
+      this.stopTimer()
+      this.sending = true
+      sendSos(this.filingId as number, this.sendLng, this.sendLat).then((res) => {
+        this.sending = false
+        if (!res.ok) {
+          this.seconds = 0
+          uni.showToast({ title: res.message ?? '发送失败，请重试', icon: 'none' })
+          return
+        }
+        this.visible = false
+        uni.showModal({
+          title: '求救信号已发送！',
+          content: '位置已共享给紧急联系人，请保持原地等待。',
+          showCancel: false,
+          confirmText: '我知道了'
+        })
+      })
+    }
+  }
+}
+</script>
+
+<style>
+.sos-float { position: fixed; left: 16px; right: 16px; bottom: 20px; height: 52px; background-color: #d93025; border-radius: 12px; display: flex; flex-direction: row; align-items: center; justify-content: center; z-index: 900; }
+.sos-icon { font-size: 18px; font-weight: bold; color: #ffffff; letter-spacing: 1px; }
+.sos-label { margin-left: 10px; font-size: 16px; font-weight: bold; color: #ffffff; }
+.sos-mask { position: fixed; left: 0; top: 0; right: 0; bottom: 0; background-color: rgba(0, 0, 0, 0.55); display: flex; align-items: center; justify-content: center; z-index: 1000; }
+.sos-dialog { width: 300px; padding: 24px 20px 20px; background-color: #ffffff; border-radius: 16px; }
+.sos-title { font-size: 20px; font-weight: bold; color: #d93025; text-align: center; }
+.sos-count { margin-top: 14px; font-size: 34px; font-weight: bold; color: #1f2d3d; text-align: center; }
+.sos-desc { margin-top: 10px; font-size: 13px; color: #8492a6; line-height: 20px; text-align: center; }
+.sos-actions { margin-top: 20px; display: flex; flex-direction: row; }
+.sos-cancel { flex: 1; margin-right: 8px; background-color: #eef2f6; color: #606266; border-radius: 10px; font-size: 15px; }
+.sos-send { flex: 1; margin-left: 8px; background-color: #d93025; color: #ffffff; border-radius: 10px; font-size: 15px; }
+</style>

@@ -1,0 +1,36 @@
+// 地图适配层：只定义接口，不引入任何地图 SDK，也不申请 Key。
+// 真实地图由地图负责人接入 map-offline / MapLibre + PMTiles；
+// 页面只依赖 TrailMap 组件的 props，替换内部实现时页面不用改。
+// 坐标统一 WGS-84，lng 在前。
+
+export type MapPoint = {
+  lng: number
+  lat: number
+}
+
+export type MapMarker = {
+  id: number
+  lng: number
+  lat: number
+  // risk | start | end | me
+  kind: string
+  title: string
+  // HIGH | MEDIUM | LOW，仅风险点使用
+  level?: string
+}
+
+export type MapData = {
+  mode: string // preview | live | replay
+  planLine: MapPoint[]
+  trackLine: MapPoint[]
+  markers: MapMarker[]
+  current?: MapPoint
+}
+
+// 地图负责人后续实现这个接口；App 端只调用 setData/fitBounds/setMode/destroy。
+export type MapAdapter = {
+  setData(data: MapData): void
+  fitBounds(): void
+  setMode(mode: string): void
+  destroy(): void
+}

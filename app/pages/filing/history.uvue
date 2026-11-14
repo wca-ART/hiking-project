@@ -1,34 +1,54 @@
 <template>
-  <view class="page">
-    <view v-for="f in list" :key="f.id" class="card" @click="open(f)">
+  <view class="page-root" :style="'height:' + pageHeight">
+    <scroll-view scroll-y="true" style="height: 100%; flex: 1; width: 100%;">
+    <view class="page-content">
+    <view class="head">
+      <view class="head-main">
+        <text class="page-title">我的报备</text>
+        <text class="page-sub">共 {{ total }} 条记录</text>
+      </view>
+      <text v-if="isMock" class="mock">示例数据</text>
+    </view>
+
+    <view v-for="f in list" :key="f.id" class="card" @click="open(f)" @longpress="askDelete(f)">
       <view class="row">
         <text class="title">{{ f.routeName ?? '自定义路线' }}</text>
-        <text class="status">{{ statusText(f.status) }}</text>
+        <text class="status" :class="statusClass(f.status)">{{ statusText(f.status) }}</text>
       </view>
       <text class="time">{{ fmt(f.planStartAt) }} → {{ fmt(f.planEndAt) }}</text>
       <text class="receipt">{{ f.receiptNo ?? '尚未生成回执号' }}</text>
     </view>
-    <view v-if="list.length === 0" class="empty">
-      <text class="tip">还没有报备记录</text>
+
+    <view v-if="list.length == 0" class="empty">
+      <text class="empty-title">还没有报备记录</text>
+      <text class="empty-text">选一条路线，先把行程报备上</text>
     </view>
+
     <button class="btn" @click="goCreate">新建报备</button>
+  </view>
+  </scroll-view>
   </view>
 </template>
 
 <script lang="uts">
-import { listFilings } from '@/api/filing.uts'
+import { listFilings, deleteFiling } from '@/api/filing.uts'
+import { USE_MOCK } from '@/api/env.uts'
+import { ensureLoggedIn } from '@/utils/guard.uts'
 import type { FilingVO } from '@/api/types.uts'
 
 export default {
   data() {
     return {
+      pageHeight: (uni.getSystemInfoSync().windowHeight as number) + 'px',
       list: [] as FilingVO[],
       page: 1,
       size: 20,
-      total: 0
+      total: 0,
+      isMock: USE_MOCK
     }
   },
   onShow() {
+    if (!ensureLoggedIn()) return
     this.load()
   },
   methods: {
@@ -38,26 +58,49 @@ export default {
           uni.showToast({ title: res.message ?? '加载失败', icon: 'none' })
           return
         }
-        this.total = res.data!.getNumber('total') ?? 0
-        const arr = res.data!.getArray<FilingVO>('list')
-        this.list = arr ?? []
+        this.total = res.data!.total
+        this.list = res.data!.list
       })
     },
     statusText(s: string): string {
-      if (s === 'DRAFT') return '草稿'
-      if (s === 'SUBMITTED') return '待确认'
-      if (s === 'FILED') return '已备案'
-      if (s === 'ONGOING') return '进行中'
-      if (s === 'DONE') return '已完成'
-      if (s === 'CANCELED') return '已取消'
+      if (s == 'DRAFT') return '草稿'
+      if (s == 'SUBMITTED') return '待确认'
+      if (s == 'FILED') return '已备案'
+      if (s == 'ONGOING') return '进行中'
+      if (s == 'DONE') return '已完成'
+      if (s == 'CANCELED') return '已取消'
       return s
     },
+    statusClass(s: string): string {
+      if (s == 'ONGOING') return 'ongoing'
+      if (s == 'DONE') return 'done'
+      if (s == 'CANCELED') return 'canceled'
+      if (s == 'SUBMITTED') return 'pending'
+      return 'draft'
+    },
     fmt(iso: string): string {
-      if (iso == null || iso.length < 16) return iso ?? '—'
+      if (iso == null || iso.length < 16) return '—'
       return iso.substring(5, 16).replace('T', ' ')
     },
     open(f: FilingVO) {
       uni.navigateTo({ url: '/pages/filing/detail?id=' + f.id })
+    },
+    askDelete(f: FilingVO) {
+      uni.showModal({
+        title: '删除报备',
+        content: '是否删除该报备记录？',
+        success: (r) => {
+          if (!r.confirm) return
+          deleteFiling(f.id).then((res) => {
+            if (!res.ok) {
+              uni.showToast({ title: res.message ?? '删除失败', icon: 'none' })
+              return
+            }
+            uni.showToast({ title: '已删除', icon: 'success' })
+            this.load()
+          })
+        }
+      })
     },
     goCreate() {
       uni.navigateTo({ url: '/pages/filing/create' })
@@ -67,14 +110,25 @@ export default {
 </script>
 
 <style>
-.page { padding: 16px; background-color: #f5f7fa; flex: 1; }
+.page-root { display: flex; flex-direction: column; width: 100%; background-color: #f5f7fa; }
+.page-content { box-sizing: border-box; padding: 16px; padding-bottom: 28px; background-color: #f5f7fa; }
+.head { display: flex; flex-direction: row; justify-content: space-between; align-items: flex-end; padding: 6px 4px 14px; }
+.head-main { flex: 1; }
+.page-title { font-size: 24px; font-weight: bold; color: #1f2d3d; }
+.page-sub { margin-top: 6px; font-size: 12px; color: #8492a6; }
+.mock { padding: 3px 8px; background-color: #eef2f6; border-radius: 999px; font-size: 11px; color: #2b5876; }
 .card { background-color: #ffffff; border-radius: 12px; padding: 14px; margin-bottom: 10px; }
 .row { display: flex; flex-direction: row; justify-content: space-between; align-items: center; }
-.title { font-size: 16px; color: #1f2d3d; }
-.status { font-size: 12px; color: #2b5876; }
+.title { flex: 1; font-size: 16px; color: #1f2d3d; }
+.status { font-size: 12px; color: #8492a6; }
+.status.ongoing { color: #d9822b; }
+.status.pending { color: #b8860b; }
+.status.done { color: #6b8f6b; }
+.status.canceled { color: #c45656; }
 .time { margin-top: 8px; font-size: 13px; color: #8492a6; }
 .receipt { margin-top: 6px; font-size: 12px; color: #a0a6b0; }
 .empty { padding: 40px 0; align-items: center; }
-.tip { font-size: 13px; color: #a0a6b0; }
+.empty-title { font-size: 14px; color: #606266; }
+.empty-text { margin-top: 6px; font-size: 12px; color: #a0a6b0; }
 .btn { margin-top: 12px; background-color: #2b5876; color: #ffffff; border-radius: 10px; font-size: 15px; }
 </style>

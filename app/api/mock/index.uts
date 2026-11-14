@@ -1,0 +1,607 @@
+// Mock 路由层：返回与后端一致的 { code, message, data }，页面代码不用改。
+// 只覆盖 App 当前用到的端点；未实现的端点会返回 40400，方便联调时发现。
+import { MOCK_LATENCY_MS } from '../env.uts'
+import type { RouteVO, RouteDetailVO, RiskPointVO, FilingVO, FilingPage, CompanionVO, WarningVO } from '../types.uts'
+import {
+  MOCK_USERNAME,
+  MOCK_PASSWORD,
+  seedRoutes,
+  seedRiskPoints,
+  seedFilings,
+  seedWarnings
+} from './fixtures.uts'
+
+export type MockResult = {
+  code: number
+  message: string
+  data: any | null
+}
+
+let routes: RouteVO[] = seedRoutes()
+let riskPoints: RiskPointVO[] = seedRiskPoints()
+let filings: FilingVO[] = seedFilings()
+let warnings: WarningVO[] = seedWarnings()
+let privacyScope: string = 'ADMIN_ONLY'
+let sosCount: number = 0
+
+// P2：注册用户只存在 Mock 内存里，重启 App 后回到演示账号。
+type MockUser = {
+  userId: number
+  username: string
+  password: string
+  realName: string
+  phone: string
+  emergencyContactName: string
+}
+
+let mockUsers: MockUser[] = []
+let currentUserId: number = 1
+let currentUsername: string = MOCK_USERNAME
+let currentRealName: string = '演示用户'
+let currentPhone: string = '13800000000'
+let currentEmergencyName: string = '紧急联系人'
+let currentEmergencyPhone: string = '13900000000'
+
+function ok(data: any | null): MockResult {
+  return { code: 0, message: 'ok', data: data } as MockResult
+}
+
+function fail(code: number, message: string): MockResult {
+  return { code: code, message: message, data: null } as MockResult
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise<void>((resolve) => {
+    setTimeout(() => { resolve() }, ms)
+  })
+}
+
+function pathOnly(path: string): string {
+  // 防御：去掉首尾空白、query、hash、误带的 host / /api/v1 前缀，以及尾部斜杠。
+  let p = path.trim()
+  const qi = p.indexOf('?')
+  if (qi >= 0) p = p.substring(0, qi)
+  const hi = p.indexOf('#')
+  if (hi >= 0) p = p.substring(0, hi)
+  const appIdx = p.indexOf('/app/')
+  if (appIdx > 0) p = p.substring(appIdx)
+  while (p.length > 1 && p.substring(p.length - 1) == '/') {
+    p = p.substring(0, p.length - 1)
+  }
+  return p
+}
+
+function query(path: string, key: string): string {
+  const i = path.indexOf('?')
+  if (i < 0) return ''
+  const q = path.substring(i + 1)
+  const parts = q.split('&')
+  for (let k = 0; k < parts.length; k++) {
+    const kv = parts[k].split('=')
+    if (kv.length == 2 && kv[0] == key) {
+      return kv[1]
+    }
+  }
+  return ''
+}
+
+function findRoute(id: number): RouteVO | null {
+  for (let i = 0; i < routes.length; i++) {
+    if (routes[i].id == id) return routes[i]
+  }
+  return null
+}
+
+function findFiling(id: number): FilingVO | null {
+  for (let i = 0; i < filings.length; i++) {
+    if (filings[i].id == id) return filings[i]
+  }
+  return null
+}
+
+function findWarning(id: number): WarningVO | null {
+  for (let i = 0; i < warnings.length; i++) {
+    if (warnings[i].id == id) return warnings[i]
+  }
+  return null
+}
+
+function sameText(a: string, b: string): boolean {
+  // 动态字符串仍用 indexOf 比较，避开 UTS 在 Android 上的字符串对象比较问题。
+  return a.length == b.length && a.indexOf(b) >= 0
+}
+
+function maskPhone(phone: string): string {
+  if (phone.length >= 7) {
+    return phone.substring(0, 3) + '****' + phone.substring(phone.length - 4)
+  }
+  return phone
+}
+
+function mockMe(): UTSJSONObject {
+  const u: UTSJSONObject = {
+    userId: currentUserId,
+    username: currentUsername,
+    realName: currentRealName,
+    phoneMasked: maskPhone(currentPhone),
+    role: 'HIKER',
+    privacyScope: privacyScope,
+    emergencyContactName: currentEmergencyName,
+    emergencyContactPhone: currentEmergencyPhone
+  }
+  return u
+}
+
+function tokenFor(userId: number, username: string): UTSJSONObject {
+  const t: UTSJSONObject = {
+    accessToken: 'mock-access-token-' + userId,
+    refreshToken: 'mock-refresh-token-' + userId,
+    userId: userId,
+    username: username,
+    role: 'HIKER'
+  }
+  return t
+}
+
+function tokenData(): UTSJSONObject {
+  return tokenFor(1, MOCK_USERNAME)
+}
+
+function routeRiskJson(routeId: number): UTSJSONObject[] {
+  const list: UTSJSONObject[] = []
+  for (let i = 0; i < riskPoints.length; i++) {
+    if (riskPoints[i].routeId == routeId) {
+      const r = riskPoints[i]
+      list.push({
+        id: r.id,
+        routeId: routeId,
+        type: r.type,
+        level: r.level,
+        lng: r.lng,
+        lat: r.lat,
+        description: r.description ?? ''
+      } as UTSJSONObject)
+    }
+  }
+  return list
+}
+
+// P1 页面直接用强类型详情，避免 Mock 数据在 JSON 数组里来回转换。
+export function mockRouteDetail(id: number): RouteDetailVO | null {
+  const r = findRoute(id)
+  if (r == null) return null
+  const risks: RiskPointVO[] = []
+  for (let i = 0; i < riskPoints.length; i++) {
+    if (riskPoints[i].routeId == id) {
+      risks.push(riskPoints[i])
+    }
+  }
+  return {
+    id: r.id,
+    name: r.name,
+    difficulty: r.difficulty,
+    description: r.description ?? '',
+    distanceM: r.distanceM ?? 0,
+    line: r.line,
+    riskPoints: risks
+  } as RouteDetailVO
+}
+
+// P2：把用户手填的起终点折线写进 Mock 路线列表。
+export function mockCreateRoute(body: UTSJSONObject): RouteVO | null {
+  const name = (body.getString('name') ?? '').trim()
+  const difficulty = body.getString('difficulty') ?? 'EASY'
+  const distanceM = body.getNumber('distanceM') ?? 0
+  const desc = body.getString('description') ?? '用户自定义路线（Mock）'
+  const line: number[][] = []
+  const arr = body.getArray('line')
+  if (arr != null) {
+    for (let i = 0; i < arr!.length; i++) {
+      const pair = arr![i] as Array<any>
+      if (pair.length >= 2) {
+        line.push([(pair[0] as number), (pair[1] as number)])
+      }
+    }
+  }
+  if (name.length == 0 || line.length < 2) return null
+  const id = 3000 + routes.length + 1
+  const r: RouteVO = {
+    id: id,
+    name: name,
+    difficulty: difficulty,
+    description: desc,
+    distanceM: distanceM,
+    line: line
+  } as RouteVO
+  routes.unshift(r)
+  return r
+}
+
+export async function mockRequest(method: string, path: string, body: any | null): Promise<MockResult> {
+  await delay(MOCK_LATENCY_MS)
+
+  let p = pathOnly(path)
+  // 方法名统一大小写，避免 GET / get 这类差异导致匹配漏掉。
+  const m = method.trim().toUpperCase()
+  console.log('[mock P1]', m, p, p.length)
+
+  // ---- 登录 / 注册 / token ----
+  if (m.indexOf('POST') >= 0 && p.indexOf('/app/auth/register') >= 0) {
+    const b = body as UTSJSONObject
+    const username = (b.getString('username') ?? '').trim()
+    const password = b.getString('password') ?? ''
+    const realName = (b.getString('realName') ?? '').trim()
+    const phone = (b.getString('phone') ?? '').trim()
+    const emergency = (b.getString('emergencyContactName') ?? '').trim()
+
+    if (username.length < 4 || username.length > 32) {
+      return fail(40001, '用户名长度需为 4–32 位')
+    }
+    if (password.length < 8) {
+      return fail(40002, '密码至少 8 位')
+    }
+    if (realName.length == 0) {
+      return fail(40003, '请填写真实姓名')
+    }
+    if (phone.length != 11) {
+      return fail(40004, '请填写 11 位手机号')
+    }
+    if (sameText(username, MOCK_USERNAME)) {
+      return fail(40901, '用户名已存在')
+    }
+    for (let i = 0; i < mockUsers.length; i++) {
+      if (sameText(mockUsers[i].username, username)) {
+        return fail(40901, '用户名已存在')
+      }
+    }
+
+    const userId = 1000 + mockUsers.length + 1
+    mockUsers.push({
+      userId: userId,
+      username: username,
+      password: password,
+      realName: realName,
+      phone: phone,
+      emergencyContactName: emergency
+    } as MockUser)
+    currentUserId = userId
+    currentUsername = username
+    currentRealName = realName
+    currentPhone = phone
+    currentEmergencyName = emergency.length > 0 ? emergency : '紧急联系人'
+    currentEmergencyPhone = ''
+    return ok(tokenFor(userId, username))
+  }
+
+  if (m.indexOf('POST') >= 0 && p.indexOf('/app/auth/login') >= 0) {
+    const b = body as UTSJSONObject
+    const username = (b.getString('username') ?? '').trim()
+    const password = b.getString('password') ?? ''
+    if (sameText(username, MOCK_USERNAME) && sameText(password, MOCK_PASSWORD)) {
+      currentUserId = 1
+      currentUsername = MOCK_USERNAME
+      currentRealName = '演示用户'
+      currentPhone = '13800000000'
+      currentEmergencyName = '紧急联系人'
+      currentEmergencyPhone = '13900000000'
+      return ok(tokenData())
+    }
+    for (let i = 0; i < mockUsers.length; i++) {
+      const u = mockUsers[i]
+      if (sameText(u.username, username) && sameText(u.password, password)) {
+        currentUserId = u.userId
+        currentUsername = u.username
+        currentRealName = u.realName
+        currentPhone = u.phone
+        currentEmergencyName = u.emergencyContactName.length > 0 ? u.emergencyContactName : '紧急联系人'
+        currentEmergencyPhone = ''
+        return ok(tokenFor(u.userId, u.username))
+      }
+    }
+    return fail(40101, '用户名或密码错误，演示账号 demo / demo123456')
+  }
+
+  if (m.indexOf('POST') >= 0 && p.indexOf('/app/auth/refresh') >= 0) {
+    return ok(tokenData())
+  }
+
+  // ---- 个人信息 ----
+  if (m == 'GET' && p == '/app/me') {
+    return ok(mockMe())
+  }
+
+  if (m == 'PUT' && p == '/app/me') {
+    const b = body as UTSJSONObject
+    const scope = b.getString('privacyScope')
+    if (scope != null && scope.length > 0) {
+      privacyScope = scope
+    }
+    return ok(mockMe())
+  }
+
+  // ---- 数据看板 ----
+  if (m.indexOf('GET') >= 0 && p.indexOf('/app/stats') >= 0) {
+    let totalDistanceM = 0 as number
+    let checkInCount = 0
+    let completedCount = 0
+    for (let i = 0; i < filings.length; i++) {
+      const f = filings[i]
+      if (sameText(f.status, 'DONE')) {
+        completedCount += 1
+        checkInCount += f.checkInCount ?? 0
+        const r = findRoute(f.routeId ?? 0)
+        if (r != null) totalDistanceM += r.distanceM ?? 0
+      }
+    }
+    const d: UTSJSONObject = {
+      totalDistanceM: totalDistanceM,
+      checkInCount: checkInCount,
+      completedCount: completedCount
+    }
+    return ok(d)
+  }
+
+  // ---- SOS 紧急求助 ----
+  if (m.indexOf('POST') >= 0 && p.indexOf('/app/sos') >= 0) {
+    const b = body as UTSJSONObject
+    const lng = b.getNumber('lng') ?? 0
+    const lat = b.getNumber('lat') ?? 0
+    const filingId = b.getNumber('filingId') ?? 0
+    sosCount += 1
+    const contactName = currentEmergencyName.length > 0 ? currentEmergencyName : '紧急联系人'
+    const sharedTo = currentEmergencyPhone.length > 0
+      ? contactName + ' ' + maskPhone(currentEmergencyPhone)
+      : contactName
+    const d: UTSJSONObject = {
+      id: 9000 + sosCount,
+      filingId: filingId,
+      lng: lng,
+      lat: lat,
+      sentAt: new Date().toISOString(),
+      sharedTo: sharedTo
+    }
+    return ok(d)
+  }
+
+  // ---- 路线 ----
+  if (m == 'GET' && p.indexOf('/app/routes') >= 0 && p.indexOf('/app/routes/') < 0) {
+    return ok(routes)
+  }
+
+  if (m.indexOf('POST') >= 0 && p.indexOf('/app/routes') >= 0 && p.indexOf('/app/routes/') < 0) {
+    const r = mockCreateRoute(body as UTSJSONObject)
+    if (r == null) {
+      return fail(40005, '路线名称或折线不完整')
+    }
+    return ok(r)
+  }
+
+  if (m.indexOf('GET') >= 0 && p.indexOf('/app/routes/') >= 0) {
+    // /app/routes/3004 -> ['', 'app', 'routes', '3004']
+    // 动态 ID 路径统一用 split + indexOf，不比较 split 出来的字符串。
+    const parts = p.split('/')
+    if (parts.length >= 4) {
+      const id = parseInt(parts[3].trim()) as number
+      const r = findRoute(id)
+      if (r == null) {
+        return fail(40401, '路线不存在')
+      }
+      const data: UTSJSONObject = {
+        id: r.id,
+        name: r.name,
+        difficulty: r.difficulty,
+        description: r.description ?? '',
+        distanceM: r.distanceM ?? 0,
+        line: r.line,
+        riskPoints: routeRiskJson(r.id)
+      }
+      return ok(data)
+    }
+  }
+
+  // ---- 报备 ----
+  if (m == 'GET' && p.indexOf('/app/filings') == 0 && p.indexOf('/app/filings/') != 0) {
+    let page = 1
+    let size = 20
+    const pageRaw = query(path, 'page')
+    const sizeRaw = query(path, 'size')
+    if (pageRaw.length > 0) page = parseInt(pageRaw) as number
+    if (sizeRaw.length > 0) size = parseInt(sizeRaw) as number
+    if (page < 1) page = 1
+    if (size < 1) size = 20
+
+    const start = (page - 1) * size
+    const paged = filings.slice(start, start + size)
+    const data: FilingPage = {
+      total: filings.length,
+      page: page,
+      size: size,
+      list: paged
+    } as FilingPage
+    return ok(data)
+  }
+
+  if (m == 'POST' && p.indexOf('/app/filings') == 0 && p.indexOf('/app/filings/') != 0) {
+    // P1 的新建报备会用到；先支持基础字段，保持与后端同构
+    const b = body as UTSJSONObject
+    const routeId = b.getNumber('routeId') ?? 0
+    const r = findRoute(routeId)
+    if (r == null) {
+      return fail(40401, '路线不存在')
+    }
+    const submit = b.getBoolean('submit') ?? false
+    const newId = 2000 + filings.length + 1
+    const interval = b.getNumber('checkInIntervalMin') ?? 60
+    const companions: CompanionVO[] = []
+    const names = b.getArray('companionUsernames')
+    if (names != null) {
+      for (let i = 0; i < names!.length; i++) {
+        const name = (names![i] as string).trim()
+        if (name.length > 0) {
+          companions.push({
+            userId: 100 + i,
+            username: name,
+            status: 'PENDING'
+          } as CompanionVO)
+        }
+      }
+    }
+    const f: FilingVO = {
+      id: newId,
+      routeId: r.id,
+      routeName: r.name,
+      planStartAt: b.getString('planStartAt') ?? '',
+      planEndAt: b.getString('planEndAt') ?? '',
+      status: submit ? 'SUBMITTED' : 'DRAFT',
+      checkInIntervalMin: interval,
+      checkInCount: 0,
+      companions: companions
+    } as FilingVO
+    filings.unshift(f)
+    return ok(f)
+  }
+
+  if (p.indexOf('/app/filings/') == 0) {
+    // /app/filings/1003/checkin -> ['', 'app', 'filings', '1003', 'checkin']
+    // 和预警接口一样，不对 split 出来的字符串做全等比较。
+    const parts = p.split('/')
+    if (parts.length >= 4) {
+      const id = parseInt(parts[3].trim()) as number
+      const f = findFiling(id)
+      if (f == null) {
+        return fail(40402, '报备不存在')
+      }
+
+      if (m.indexOf('DELETE') >= 0 && parts.length == 4) {
+        const left: FilingVO[] = []
+        for (let i = 0; i < filings.length; i++) {
+          if (filings[i].id != id) left.push(filings[i])
+        }
+        filings = left
+        const data: UTSJSONObject = { id: id }
+        return ok(data)
+      }
+
+      if (m.indexOf('GET') >= 0 && parts.length == 4) {
+        return ok(f)
+      }
+
+      if (m.indexOf('POST') >= 0 && p.indexOf('/submit') >= 0) {
+        // 提交后进入待同行人确认状态
+        f.status = 'SUBMITTED'
+        return ok(f)
+      }
+
+      if (m.indexOf('POST') >= 0 && p.indexOf('/cancel') >= 0) {
+        f.status = 'CANCELED'
+        return ok(f)
+      }
+
+      if (m.indexOf('POST') >= 0 && p.indexOf('/checkin') >= 0) {
+        const interval = f.checkInIntervalMin > 0 ? f.checkInIntervalMin : 60
+        const next = new Date(Date.now() + interval * 60 * 1000)
+        const count = f.checkInCount ?? 0
+        f.checkInCount = count + 1
+        f.nextCheckInAt = next.toISOString()
+        const data: UTSJSONObject = {
+          success: true,
+          nextCheckInAt: f.nextCheckInAt
+        }
+        return ok(data)
+      }
+
+      if (m.indexOf('POST') >= 0 && p.indexOf('/companions/confirm') >= 0) {
+        const b = body as UTSJSONObject
+        const accept = b.getBoolean('accept') ?? false
+        const cs = f.companions
+        if (cs != null) {
+          for (let i = 0; i < cs!.length; i++) {
+            cs![i].status = accept ? 'ACCEPTED' : 'REJECTED'
+          }
+        }
+        if (accept) {
+          f.status = 'FILED'
+          if (f.receiptNo == null) f.receiptNo = 'HZ' + f.id
+        }
+        return ok(f)
+      }
+    }
+  }
+
+  // ---- 轨迹上报 ----
+  if (m == 'POST' && p == '/app/tracks/points') {
+    const b = body as UTSJSONObject
+    const pts = b.getArray('points')
+    const count = pts == null ? 0 : pts!.length
+    const data: UTSJSONObject = { accepted: count }
+    return ok(data)
+  }
+
+  // ---- 预警 ----
+  if (m == 'GET' && p == '/app/warnings') {
+    return ok(warnings)
+  }
+
+  // 用路径分段匹配，避免动态 ID 路径被精确字符串比较漏掉。
+  // /app/warnings/301/ack -> ['', 'app', 'warnings', '301', 'ack']
+  const parts = p.split('/')
+  console.log('[mock warnings path]', parts.length, parts[1], parts[2])
+  console.log('[mock warnings parts]', JSON.stringify(parts))
+  console.log('测试比较:', parts[1] == 'app', parts[2] == 'warnings')
+  // 不直接比较 split 出来的字符串元素，避免 UTS 对 String 对象的全等比较翻车。
+  if (parts.length >= 4 && parts[2].indexOf('warnings') >= 0) {
+    try {
+      // 不用 parseInt：直接按字符串匹配 ID，彻底绕开 NaN / 类型转换崩溃。
+      const idStr = parts[3].trim()
+      console.log('DEBUG idStr:', idStr)
+      console.log('库里所有的warnings:', JSON.stringify(warnings))
+      let w: WarningVO | null = null
+      for (let i = 0; i < warnings.length; i++) {
+        console.log('当前id:', warnings[i].id, typeof warnings[i].id, '' + warnings[i].id)
+        if (('' + warnings[i].id).indexOf(idStr) >= 0) {
+          w = warnings[i]
+          break
+        }
+      }
+      if (w == null) {
+        return fail(40403, '预警不存在')
+      }
+
+      if (m.indexOf('GET') >= 0 && parts.length == 4) {
+        return ok(w)
+      }
+
+      console.log('DEBUG:', m, '|', parts[4], '|', JSON.stringify(parts[4]))
+      if (m.indexOf('POST') >= 0 && parts.length == 5 && parts[4].indexOf('ack') >= 0) {
+        console.log('进入了 ack 分支！')
+        console.log('ack before:', w.acked)
+        w.acked = true
+        console.log('ack after:', w.acked)
+        const data: UTSJSONObject = { acked: true }
+        return ok(data)
+      }
+    } catch (e) {
+      console.log('[mock warning error]', e)
+      return fail(50000, '预警处理异常：' + JSON.stringify(e))
+    }
+  }
+
+  return fail(40400, 'Mock 暂未实现：' + m + ' ' + p)
+}
+
+// 给「我的」页的重置按钮用；重置后各 tab 的 onShow 会重新拉数据。
+export function resetMockDb(): void {
+  routes = seedRoutes()
+  riskPoints = seedRiskPoints()
+  filings = seedFilings()
+  warnings = seedWarnings()
+  privacyScope = 'ADMIN_ONLY'
+  sosCount = 0
+  mockUsers = []
+  currentUserId = 1
+  currentUsername = MOCK_USERNAME
+  currentRealName = '演示用户'
+  currentPhone = '13800000000'
+  currentEmergencyName = '紧急联系人'
+  currentEmergencyPhone = '13900000000'
+}

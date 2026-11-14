@@ -1,0 +1,94 @@
+// 仅 Mock 模式使用的模拟行走器：沿计划线插值，每 3 秒产一个点。
+// 真实模式仍然走 trail-core 的 TrailSession + 系统定位，这里不碰 trail-core。
+import type { MapPoint } from '../map-adapter.uts'
+
+export type WalkerPoint = {
+  clientPointId: string
+  lng: number
+  lat: number
+  altitude: number
+  accuracy: number
+  capturedAt: string
+}
+
+export class MockWalker {
+  private line: MapPoint[] = []
+  private timerId: number = 0
+  private segIndex: number = 0
+  private segStep: number = 0
+  private pointIndex: number = 0
+  private filingId: number = 0
+  private sessionId: number = 0
+  private stepsPerSegment: number = 8
+  private onPoint: (p: WalkerPoint) => void
+
+  constructor(onPoint: (p: WalkerPoint) => void) {
+    this.onPoint = onPoint
+  }
+
+  start(filingId: number, line: MapPoint[]): void {
+    this.stop()
+    this.filingId = filingId
+    this.line = line
+    this.segIndex = 0
+    this.segStep = 0
+    this.pointIndex = 0
+    this.sessionId = Date.now()
+    if (line.length == 0) return
+
+    // 先落一个起点，页面不会停在 0,0
+    this.emit(line[0])
+    if (line.length < 2) return
+
+    this.timerId = setInterval(() => {
+      this.tick()
+    }, 3000)
+  }
+
+  stop(): void {
+    if (this.timerId != 0) {
+      clearInterval(this.timerId)
+      this.timerId = 0
+    }
+  }
+
+  get running(): boolean {
+    return this.timerId != 0
+  }
+
+  private tick(): void {
+    if (this.line.length < 2) {
+      this.stop()
+      return
+    }
+    const a = this.line[this.segIndex]
+    const b = this.line[this.segIndex + 1]
+    this.segStep++
+    const t = this.segStep / this.stepsPerSegment
+    this.emit({
+      lng: a.lng + (b.lng - a.lng) * t,
+      lat: a.lat + (b.lat - a.lat) * t
+    } as MapPoint)
+
+    if (this.segStep >= this.stepsPerSegment) {
+      this.segIndex++
+      this.segStep = 0
+      if (this.segIndex >= this.line.length - 1) {
+        this.stop()
+      }
+    }
+  }
+
+  private emit(p: MapPoint): void {
+    this.pointIndex++
+    const w: WalkerPoint = {
+      clientPointId: 'mock-' + this.filingId + '-' + this.sessionId + '-' + this.pointIndex,
+      lng: p.lng,
+      lat: p.lat,
+      altitude: 32,
+      accuracy: 8,
+      capturedAt: new Date().toISOString()
+    } as WalkerPoint
+    this.onPoint(w)
+  }
+}

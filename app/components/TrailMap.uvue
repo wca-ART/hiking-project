@@ -1,39 +1,125 @@
 <template>
   <view class="wrap">
-    <!-- 地图真实渲染由 map-offline（D）接入 MapLibre + PMTiles；
-         在那之前用 SVG-less 的简易比例路径占位，保证页面不白屏 -->
-    <view class="canvas">
-      <view v-for="(seg, i) in segments" :key="i" class="seg" :style="seg"></view>
-      <view v-if="line.length === 0" class="empty">
-        <text class="empty-text">还没有轨迹</text>
+    <!-- 地图占位：只画示意图，不加载任何地图 SDK。
+         真实地图由地图负责人替换本组件内部实现，页面 props 不变。 -->
+    <view
+      class="map-frame"
+      :style="'height:' + height + 'px;'"
+      @touchstart="onTouchStart"
+      @touchmove.stop.prevent="onTouchMove"
+    >
+      <view class="canvas" :style="canvasStyle">
+        <view v-for="(seg, i) in planSegments" :key="'p' + i" class="seg plan" :style="seg"></view>
+        <view v-for="(seg, i) in trackSegments" :key="'t' + i" class="seg track" :style="seg"></view>
+        <view
+          v-for="m in markerList"
+          :key="m.id"
+          class="dot"
+          :class="markerClass(m)"
+          :style="markerStyle(m)"
+          @click="showMarker(m)"
+        >
+          <text class="dot-text">{{ markerLabel(m) }}</text>
+        </view>
+        <view v-if="trackLine.length > 0" class="current" :style="currentStyle"></view>
+        <view v-if="empty" class="empty">
+          <text class="empty-text">暂无路线数据</text>
+        </view>
       </view>
-      <view v-else class="marker" :style="markerStyle"></view>
+      <view class="zoom-bar">
+        <view class="zoom-btn" @click="zoomIn"><text class="zoom-icon">＋</text></view>
+        <view class="zoom-btn" @click="zoomOut"><text class="zoom-icon">－</text></view>
+      </view>
     </view>
-    <text class="hint">{{ hint }}</text>
+
+    <!-- 不用 scroll-view 嵌套 scroll-view：同方向嵌套在真机上会互相抢手势。 -->
+    <view class="zoom-row">
+      <text class="zoom-label">缩放</text>
+      <slider
+        class="zoom-slider"
+        :value="zoom"
+        :min="0.5"
+        :max="2.5"
+        :step="0.1"
+        :activeColor="'#2B5876'"
+        :backgroundColor="'#E8EDF3'"
+        :block-size="16"
+        @changing="onZoomChanging"
+        @change="onZoomChanging"
+      />
+    </view>
+
+    <text v-if="hint.length > 0" class="hint">{{ hint }}</text>
+    <text class="disclaimer">地图占位 · 可拖动 / 滑动缩放 · 由地图负责人接入真实地图</text>
   </view>
 </template>
 
 <script lang="uts">
-import type { TrailPoint } from '@/uni_modules/trail-core/utssdk/index.uts'
+import type { PropType } from 'vue'
+import type { MapPoint, MapMarker } from '@/api/map-adapter.uts'
 
-// 轨迹缩略图：把经纬度线性映射到 320x200 的盒子里画折线
+// 示意图：把 WGS-84 经纬度线性映射到 720 x (height*2) 的画布上画折线。
+// 画布比可视区域大，用 touch 手势平移（兼容 uni-app x Android）。
+// 这里没有瓦片、没有地图 SDK、没有 Key，只用于本地把交互跑通。
 export default {
   props: {
-    line: {
-      type: Array,
-      default: [] as TrailPoint[]
+    planLine: {
+      type: Array as PropType<MapPoint[]>,
+      default: [] as MapPoint[]
+    },
+    trackLine: {
+      type: Array as PropType<MapPoint[]>,
+      default: [] as MapPoint[]
+    },
+    markers: {
+      type: Array as PropType<MapMarker[]>,
+      default: [] as MapMarker[]
+    },
+    mode: {
+      type: String,
+      default: 'preview'
+    },
+    height: {
+      type: Number,
+      default: 200
     },
     hint: {
       type: String,
       default: ''
     }
   },
+  data() {
+    const info = uni.getSystemInfoSync()
+    const w = info.windowWidth > 0 ? (info.windowWidth as number).toDouble() - 60.0 : 300.0
+    return {
+      zoom: 1.0 as number,
+      panX: 0.0 as number,
+      panY: 0.0 as number,
+      mapW: Math.max(240.0, w) as number,
+      startX: 0.0 as number,
+      startY: 0.0 as number,
+      startPanX: 0.0 as number,
+      startPanY: 0.0 as number
+    }
+  },
   computed: {
-    bounds(): number[] {
-      const pts = this.line as TrailPoint[]
-      if (pts.length === 0) {
-        return [0, 0, 0, 0]
+    canvasW(): number {
+      return Math.round(720 * this.zoom)
+    },
+    canvasH(): number {
+      return Math.round(this.height * 2 * this.zoom)
+    },
+    allBounds(): number[] {
+      const pts: MapPoint[] = []
+      const plan = this.planLine as MapPoint[]
+      for (let i = 0; i < plan.length; i++) pts.push(plan[i])
+      const track = this.trackLine as MapPoint[]
+      for (let i = 0; i < track.length; i++) pts.push(track[i])
+      const ms = this.markers as MapMarker[]
+      for (let i = 0; i < ms.length; i++) {
+        pts.push({ lng: ms[i].lng, lat: ms[i].lat } as MapPoint)
       }
+      if (pts.length == 0) return [0, 0, 0, 0]
       let minLng = pts[0].lng
       let maxLng = pts[0].lng
       let minLat = pts[0].lat
@@ -46,57 +132,151 @@ export default {
       }
       return [minLng, minLat, maxLng, maxLat]
     },
-    segments(): any[] {
-      const pts = this.line as TrailPoint[]
-      if (pts.length < 2) {
-        return [] as any[]
-      }
-      const b = this.bounds
-      const spanLng = b[2] - b[0] === 0 ? 0.0001 : b[2] - b[0]
-      const spanLat = b[3] - b[1] === 0 ? 0.0001 : b[3] - b[1]
-      const out: any[] = []
+    planSegments(): string[] {
+      return this.segments(this.planLine as MapPoint[])
+    },
+    trackSegments(): string[] {
+      return this.segments(this.trackLine as MapPoint[])
+    },
+    currentStyle(): string {
+      const track = this.trackLine as MapPoint[]
+      if (track.length == 0) return ''
+      return this.pointStyle(track[track.length - 1])
+    },
+    canvasStyle(): string {
+      return 'width:' + this.canvasW + 'px;height:' + this.canvasH +
+        'px;transform:translate(' + this.panX + 'px,' + this.panY + 'px);'
+    },
+    empty(): boolean {
+      return this.planLine.length == 0 && this.trackLine.length == 0 && this.markers.length == 0
+    },
+    // 再显式收窄一次，保证模板里的 m 是 MapMarker，而不是 Any?
+    markerList(): MapMarker[] {
+      return this.markers as MapMarker[]
+    }
+  },
+  methods: {
+    segments(pts: MapPoint[]): string[] {
+      if (pts.length < 2) return [] as string[]
+      const b = this.allBounds
+      const spanLng = b[2] - b[0] == 0 ? 0.0001 : b[2] - b[0]
+      const spanLat = b[3] - b[1] == 0 ? 0.0001 : b[3] - b[1]
+      const w = this.canvasW
+      const h = this.canvasH
+      const out: string[] = []
       for (let i = 0; i < pts.length - 1; i++) {
-        const x1 = ((pts[i].lng - b[0]) / spanLng) * 320
-        const y1 = 200 - ((pts[i].lat - b[1]) / spanLat) * 200
-        const x2 = ((pts[i + 1].lng - b[0]) / spanLng) * 320
-        const y2 = 200 - ((pts[i + 1].lat - b[1]) / spanLat) * 200
+        const x1 = ((pts[i].lng - b[0]) / spanLng) * w
+        const y1 = h - ((pts[i].lat - b[1]) / spanLat) * h
+        const x2 = ((pts[i + 1].lng - b[0]) / spanLng) * w
+        const y2 = h - ((pts[i + 1].lat - b[1]) / spanLat) * h
         const dx = x2 - x1
         const dy = y2 - y1
         const len = Math.sqrt(dx * dx + dy * dy)
         const angle = Math.atan2(dy, dx) * 180 / Math.PI
-        out.push({
-          left: x1 + 'px',
-          top: y1 + 'px',
-          width: len + 'px',
-          transform: 'rotate(' + angle + 'deg)'
-        })
+        out.push('left:' + x1 + 'px;top:' + y1 + 'px;width:' + len + 'px;transform:rotate(' + angle + 'deg);')
       }
       return out
     },
-    markerStyle(): any {
-      const pts = this.line as TrailPoint[]
-      if (pts.length === 0) {
-        return {} as any
-      }
-      const b = this.bounds
-      const spanLng = b[2] - b[0] === 0 ? 0.0001 : b[2] - b[0]
-      const spanLat = b[3] - b[1] === 0 ? 0.0001 : b[3] - b[1]
-      const last = pts[pts.length - 1]
-      return {
-        left: (((last.lng - b[0]) / spanLng) * 320) + 'px',
-        top: (200 - ((last.lat - b[1]) / spanLat) * 200) + 'px'
-      } as any
+    pointStyle(p: MapPoint): string {
+      const b = this.allBounds
+      const spanLng = b[2] - b[0] == 0 ? 0.0001 : b[2] - b[0]
+      const spanLat = b[3] - b[1] == 0 ? 0.0001 : b[3] - b[1]
+      const x = ((p.lng - b[0]) / spanLng) * this.canvasW
+      const y = this.canvasH - ((p.lat - b[1]) / spanLat) * this.canvasH
+      return 'left:' + x + 'px;top:' + y + 'px;'
+    },
+    markerStyle(m: MapMarker): string {
+      return this.pointStyle({ lng: m.lng, lat: m.lat } as MapPoint)
+    },
+    markerClass(m: MapMarker): string {
+      if (m.kind != 'risk') return 'me'
+      if (m.level == 'HIGH') return 'high'
+      if (m.level == 'MEDIUM') return 'mid'
+      return 'low'
+    },
+    markerLabel(m: MapMarker): string {
+      if (m.kind != 'risk') return '·'
+      return '!'
+    },
+    showMarker(m: MapMarker) {
+      uni.showToast({ title: m.title, icon: 'none' })
+    },
+    onTouchStart(e: TouchEvent) {
+      if (e.touches.length == 0) return
+      const t = e.touches[0]
+      this.startX = (t.clientX as number).toDouble()
+      this.startY = (t.clientY as number).toDouble()
+      this.startPanX = (this.panX as number).toDouble()
+      this.startPanY = (this.panY as number).toDouble()
+    },
+    onTouchMove(e: TouchEvent) {
+      if (e.touches.length == 0) return
+      const t = e.touches[0]
+      const dx = (t.clientX as number).toDouble() - (this.startX as number).toDouble()
+      const dy = (t.clientY as number).toDouble() - (this.startY as number).toDouble()
+      this.applyPan((this.startPanX as number).toDouble() + dx, (this.startPanY as number).toDouble() + dy)
+    },
+    applyPan(x: number, y: number) {
+      // UTS 在 Android 上对 number 的 Int/Double 子类型比较敏感，
+      // 统一转成 Double 再做减法，避免 Number.minus 接收者类型不匹配。
+      const mapW = (this.mapW as number).toDouble()
+      const canvasW = (this.canvasW as number).toDouble()
+      const viewH = (this.height as number).toDouble()
+      const canvasH = (this.canvasH as number).toDouble()
+      const minX = Math.min(0.0, mapW - canvasW)
+      const minY = Math.min(0.0, viewH - canvasH)
+      this.panX = Math.max(minX, Math.min(0.0, (x as number).toDouble()))
+      this.panY = Math.max(minY, Math.min(0.0, (y as number).toDouble()))
+    },
+    applyZoom(value: number) {
+      const v = (value as number).toDouble()
+      const rounded = Math.round(Math.max(0.5, Math.min(2.5, v)) * 10.0) as number
+      const z = rounded.toDouble() / 10.0
+      this.zoom = z
+      const mapW = (this.mapW as number).toDouble()
+      const viewH = (this.height as number).toDouble()
+      const cw = 720.0 * z
+      const ch = viewH * 2.0 * z
+      const minX = Math.min(0.0, mapW - cw)
+      const minY = Math.min(0.0, viewH - ch)
+      this.panX = Math.max(minX, Math.min(0.0, (this.panX as number).toDouble()))
+      this.panY = Math.max(minY, Math.min(0.0, (this.panY as number).toDouble()))
+    },
+    onZoomChanging(e: UniSliderChangeEvent) {
+      this.applyZoom(e.detail.value)
+    },
+    zoomIn() {
+      this.applyZoom((this.zoom as number).toDouble() + 0.1)
+    },
+    zoomOut() {
+      this.applyZoom((this.zoom as number).toDouble() - 0.1)
     }
   }
 }
 </script>
 
 <style>
-.wrap { align-items: center; }
-.canvas { width: 320px; height: 200px; background-color: #ffffff; border-radius: 10px; position: relative; overflow: hidden; }
-.seg { position: absolute; height: 2px; background-color: #2b5876; transform-origin: left center; }
-.marker { position: absolute; width: 8px; height: 8px; border-radius: 4px; background-color: #c45656; }
-.empty { position: absolute; left: 0; top: 88px; width: 320px; align-items: center; }
+.wrap { align-items: stretch; }
+.map-frame { width: 100%; position: relative; overflow: hidden; border-radius: 10px; flex-shrink: 0; background-color: #f8fafc; border-width: 1px; border-color: #e8edf3; }
+.canvas { width: 720px; height: 400px; background-color: #f8fafc; position: absolute; left: 0; top: 0; overflow: hidden; }
+.seg { position: absolute; height: 3px; transform-origin: left center; }
+.seg.plan { background-color: #2b5876; }
+.seg.track { background-color: #d9822b; }
+.dot { position: absolute; width: 12px; height: 12px; border-radius: 6px; margin-left: -6px; margin-top: -6px; align-items: center; justify-content: center; }
+.dot.high { background-color: #c45656; }
+.dot.mid { background-color: #d9a441; }
+.dot.low { background-color: #6b8f6b; }
+.dot.me { background-color: #2b5876; }
+.dot-text { font-size: 8px; color: #ffffff; }
+.current { position: absolute; width: 14px; height: 14px; border-radius: 7px; margin-left: -7px; margin-top: -7px; background-color: #2b5876; border-width: 3px; border-color: #ffffff; }
+.empty { position: absolute; left: 0; top: 70px; width: 100%; align-items: center; }
+.zoom-bar { position: absolute; right: 10px; bottom: 10px; align-items: center; z-index: 10; }
+.zoom-btn { width: 34px; height: 34px; margin-top: 6px; border-radius: 8px; background-color: #ffffff; border-width: 1px; border-color: #d8dee6; align-items: center; justify-content: center; }
+.zoom-icon { font-size: 20px; color: #2b5876; }
+.zoom-row { flex-direction: row; align-items: center; margin-top: 8px; }
+.zoom-label { width: 34px; font-size: 12px; color: #8492a6; }
+.zoom-slider { flex: 1; margin: 0; }
 .empty-text { font-size: 12px; color: #a0a6b0; }
 .hint { margin-top: 8px; font-size: 12px; color: #8492a6; }
+.disclaimer { margin-top: 6px; font-size: 10px; color: #b0b6c0; }
 </style>
