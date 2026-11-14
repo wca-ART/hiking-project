@@ -14,12 +14,12 @@ export default {
   computed: {
     label(): string {
       const s = this.status
-      if (s === 'DRAFT') return '草稿'
-      if (s === 'SUBMITTED') return '待确认'
-      if (s === 'FILED') return '已备案'
-      if (s === 'ONGOING') return '进行中'
-      if (s === 'DONE') return '已完成'
-      if (s === 'CANCELED') return '已取消'
+      if (s == 'DRAFT') return '草稿'
+      if (s == 'SUBMITTED') return '待确认'
+      if (s == 'FILED') return '已备案'
+      if (s == 'ONGOING') return '进行中'
+      if (s == 'DONE') return '已完成'
+      if (s == 'CANCELED') return '已取消'
       return s
     }
   }

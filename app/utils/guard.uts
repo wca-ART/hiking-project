@@ -1,0 +1,10 @@
+// 页面级登录守卫：tab 页和需要登录的二级页在 onShow/onLoad 里调用。
+import { getToken } from '@/api/request.uts'
+
+export function ensureLoggedIn(): boolean {
+  if (getToken().length > 0) {
+    return true
+  }
+  uni.reLaunch({ url: '/pages/login/login' })
+  return false
+}

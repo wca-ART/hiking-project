@@ -1,10 +1,12 @@
 {
 	"name": "徒步报备",
-	"appid": "__UNI__798D0DC",
+	"appid": "__UNI__DEB311F",
 	"description": "徒步报备与山地安全管理系统 —— 出行者端",
-	"versionName": "0.1.0",
-	"versionCode": "100",
-	"uni-app-x": {},
+	"versionName": "0.3.0",
+	"versionCode": "300",
+	"uni-app-x": {
+		"styleIsolationVersion": "2"
+	},
 	"app": {
 		"distribute": {
 			"android": {

@@ -18,12 +18,25 @@ export type RouteVO = {
 
 export type RiskPointVO = {
   id: number
+  // Mock 数据用来把风险点挂到具体路线；真实后端字段可不返回
+  routeId?: number
   type: string
   level: string
   lng: number
   lat: number
   description?: string
   distanceM?: number
+}
+
+// App 端把详情统一成扁平结构，页面不再关心后端是 { route, riskPoints } 还是扁平 VO。
+export type RouteDetailVO = {
+  id: number
+  name: string
+  difficulty: string
+  description: string
+  distanceM: number
+  line: number[][]
+  riskPoints: RiskPointVO[]
 }
 
 export type FilingVO = {
@@ -36,7 +49,17 @@ export type FilingVO = {
   receiptNo?: string
   checkInIntervalMin: number
   nextCheckInAt?: string
+  // Mock 看板用：安全打卡累计次数；真实后端若不返回则按 0 处理
+  checkInCount?: number
   companions?: CompanionVO[]
+}
+
+// 报备列表分页对象；Mock 直接返回强类型，页面不用再做 JSON 数组转换。
+export type FilingPage = {
+  total: number
+  page: number
+  size: number
+  list: FilingVO[]
 }
 
 export type CompanionVO = {
@@ -54,6 +77,21 @@ export type WarningVO = {
   status: string
   publishedAt?: string
   acked?: boolean
+}
+
+export type DashboardStats = {
+  totalDistanceM: number
+  checkInCount: number
+  completedCount: number
+}
+
+export type SosResult = {
+  id: number
+  filingId: number
+  lng: number
+  lat: number
+  sentAt: string
+  sharedTo: string
 }
 
 export type TrackPointPayload = {

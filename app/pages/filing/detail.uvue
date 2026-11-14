@@ -1,8 +1,14 @@
 <template>
-  <view class="page">
+  <view class="page-root" :style="'height:' + pageHeight">
+  <scroll-view scroll-y="true" style="height: 100%; flex: 1; width: 100%;">
+    <view class="page-content">
+    <view v-if="hasTimeout" class="timeout-banner" @click="doCheckIn">
+      <text class="timeout-text">⚠️ 已超时未打卡！请立刻确认安全状态！</text>
+    </view>
+
     <view class="card">
       <view class="row">
-        <text class="big">{{ statusText }}</text>
+        <text class="big" :class="statusClass(filing.status)">{{ statusText }}</text>
         <text class="receipt">{{ filing.receiptNo ?? '' }}</text>
       </view>
       <text class="route">{{ filing.routeName ?? '自定义路线' }}</text>
@@ -13,7 +19,20 @@
       </view>
       <view class="kv">
         <text class="k">下次打卡</text>
-        <text class="v">{{ filing.nextCheckInAt == null ? '—' : fmt(filing.nextCheckInAt!) }}</text>
+        <text class="v">{{ nextText }}</text>
+      </view>
+    </view>
+
+    <view class="card">
+      <text class="card-title">进度时间线</text>
+      <view class="timeline">
+        <view v-for="s in steps" :key="s.title" class="step">
+          <view class="mark" :class="s.state"></view>
+          <view class="step-body">
+            <text class="step-title" :class="s.state">{{ s.title }}</text>
+            <text class="step-desc">{{ s.desc }}</text>
+          </view>
+        </view>
       </view>
     </view>
 
@@ -27,22 +46,44 @@
 
     <view class="actions">
       <button v-if="canSubmit" class="btn" @click="doSubmit">提交报备</button>
+      <button v-if="showMockConfirm" class="btn ghost" @click="doMockConfirm">模拟同行人确认（Mock）</button>
       <button v-if="canCheckIn" class="btn" @click="doCheckIn">打卡</button>
-      <button v-if="canTrack" class="btn ghost" @click="toTrack">开始记录轨迹</button>
-      <button v-if="canSubmit || canCheckIn" class="btn warn" @click="doCancel">取消行程</button>
+      <button v-if="canTrack" class="btn ghost" @click="toTrack">进入实时轨迹</button>
+      <button class="btn ghost" @click="doShare">分享行程</button>
+      <button v-if="canCancel" class="btn warn" @click="doCancel">取消行程</button>
     </view>
+
+    </view>
+  </scroll-view>
+
+  <SosButton v-if="filing.id > 0" :filing-id="id" :lng="sosLng" :lat="sosLat" />
   </view>
 </template>
 
 <script lang="uts">
-import { filingDetail, submitFiling, checkIn, cancelFiling } from '@/api/filing.uts'
+import { filingDetail, submitFiling, checkIn, cancelFiling, confirmCompanion } from '@/api/filing.uts'
+import { routeDetail } from '@/api/route.uts'
+import { USE_MOCK } from '@/api/env.uts'
+import { ensureLoggedIn } from '@/utils/guard.uts'
+import SosButton from '@/components/SosButton.uvue'
 import type { FilingVO, CompanionVO } from '@/api/types.uts'
 
+type TimelineStep = {
+  title: string
+  desc: string
+  state: string // done | current | todo | canceled
+}
+
 export default {
+  components: { SosButton },
   data() {
     return {
+      pageHeight: (uni.getSystemInfoSync().windowHeight as number) + 'px',
       id: 0,
-      // UTS 里不能写 {} as FilingVO：Kotlin 侧要求必填参数齐全
+      nowMs: 0 as number,
+      timer: null as number | null,
+      sosLng: 0.0 as number,
+      sosLat: 0.0 as number,
       filing: {
         id: 0,
         planStartAt: '',
@@ -52,15 +93,49 @@ export default {
       } as FilingVO,
       companions: [] as CompanionVO[],
       statusText: '',
+      nextText: '—',
+      steps: [] as TimelineStep[],
       canSubmit: false,
       canCheckIn: false,
-      canTrack: false
+      canTrack: false,
+      canCancel: false,
+      showMockConfirm: false
+    }
+  },
+  computed: {
+    hasTimeout(): boolean {
+      if (this.filing.id <= 0) return false
+      const s = this.filing.status
+      if (!(s == 'FILED' || s == 'ONGOING')) return false
+      const next = this.filing.nextCheckInAt
+      if (next == null || next.length < 16) return false
+      const t = new Date(next!).getTime()
+      return t > 0 && t < this.nowMs
     }
   },
   onLoad(opt: OnLoadOptions) {
+    if (!ensureLoggedIn()) return
     const raw = opt.get('id')
     this.id = raw == null ? 0 : parseInt(raw as string) as number
+    if (this.id <= 0) {
+      uni.showToast({ title: '缺少报备 ID', icon: 'none' })
+      return
+    }
     this.load()
+  },
+  onShow() {
+    this.nowMs = Date.now()
+    this.startClock()
+    // 从轨迹页返回时刷新；首次进入时 load 还没回来，用 filing.id 挡住重复请求
+    if (this.id > 0 && this.filing.id > 0) {
+      this.load()
+    }
+  },
+  onHide() {
+    this.stopClock()
+  },
+  onUnload() {
+    this.stopClock()
   },
   methods: {
     load() {
@@ -73,24 +148,87 @@ export default {
         this.companions = this.filing.companions ?? []
         const s = this.filing.status
         this.statusText = this.mapStatus(s)
-        this.canSubmit = s === 'DRAFT' || s === 'SUBMITTED'
-        this.canCheckIn = s === 'FILED' || s === 'ONGOING'
-        this.canTrack = this.canCheckIn
+        this.nextText = this.filing.nextCheckInAt == null ? '—' : this.fmt(this.filing.nextCheckInAt!)
+        this.steps = this.buildSteps(s, this.filing.nextCheckInAt ?? '')
+        this.canSubmit = s == 'DRAFT'
+        this.canCheckIn = s == 'FILED' || s == 'ONGOING'
+        this.canTrack = s == 'FILED' || s == 'ONGOING'
+        this.canCancel = s == 'DRAFT' || s == 'SUBMITTED' || s == 'FILED' || s == 'ONGOING'
+        this.showMockConfirm = USE_MOCK && s == 'SUBMITTED'
+        const rid = this.filing.routeId ?? 0
+        if (rid > 0) this.resolveSosPoint(rid)
       })
     },
+    startClock() {
+      if (this.timer != null) return
+      this.timer = setInterval(() => {
+        this.nowMs = Date.now()
+      }, 30000)
+    },
+    stopClock() {
+      if (this.timer != null) {
+        clearInterval(this.timer as number)
+        this.timer = null
+      }
+    },
+    resolveSosPoint(routeId: number) {
+      if (this.sosLng != 0 || this.sosLat != 0) return
+      routeDetail(routeId).then((res) => {
+        if (!res.ok || res.data == null) return
+        const line = res.data!.line
+        if (line.length > 0 && line[0].length >= 2) {
+          this.sosLng = line[0][0]
+          this.sosLat = line[0][1]
+        }
+      })
+    },
+    buildSteps(s: string, next: string): TimelineStep[] {
+      const out: TimelineStep[] = []
+      if (s == 'DRAFT') {
+        out.push({ title: '草稿已创建', desc: '信息还可以修改', state: 'done' } as TimelineStep)
+        out.push({ title: '提交报备', desc: '提交后等待同行人确认', state: 'current' } as TimelineStep)
+        out.push({ title: '开始行程', desc: '备案完成后可进入实时轨迹', state: 'todo' } as TimelineStep)
+      } else if (s == 'SUBMITTED') {
+        out.push({ title: '报备已提交', desc: '等待同行人确认', state: 'done' } as TimelineStep)
+        out.push({ title: '同行人确认', desc: '确认后生成备案回执', state: 'current' } as TimelineStep)
+        out.push({ title: '开始行程', desc: '备案完成后可进入实时轨迹', state: 'todo' } as TimelineStep)
+      } else if (s == 'FILED') {
+        out.push({ title: '已备案', desc: '回执号 ' + (this.filing.receiptNo ?? '—'), state: 'done' } as TimelineStep)
+        out.push({ title: '等待出发', desc: '出发前记得检查装备和天气', state: 'current' } as TimelineStep)
+        out.push({ title: '开始行程', desc: '进入实时轨迹并按时打卡', state: 'todo' } as TimelineStep)
+      } else if (s == 'ONGOING') {
+        out.push({ title: '行程进行中', desc: '已进入实时轨迹记录', state: 'current' } as TimelineStep)
+        out.push({ title: '下次打卡', desc: next.length > 0 ? this.fmt(next) : '按间隔打卡', state: 'todo' } as TimelineStep)
+        out.push({ title: '结束行程', desc: '结束记录后保留轨迹回放', state: 'todo' } as TimelineStep)
+      } else if (s == 'DONE') {
+        out.push({ title: '行程已完成', desc: '轨迹已保存，可回看', state: 'done' } as TimelineStep)
+      } else if (s == 'CANCELED') {
+        out.push({ title: '报备已取消', desc: '本次行程作废', state: 'canceled' } as TimelineStep)
+      } else {
+        out.push({ title: this.mapStatus(s), desc: '状态同步中', state: 'todo' } as TimelineStep)
+      }
+      return out
+    },
     mapStatus(s: string): string {
-      if (s === 'DRAFT') return '草稿'
-      if (s === 'SUBMITTED') return '已提交待确认'
-      if (s === 'FILED') return '已备案'
-      if (s === 'ONGOING') return '行程进行中'
-      if (s === 'DONE') return '已完成'
-      if (s === 'CANCELED') return '已取消'
+      if (s == 'DRAFT') return '草稿'
+      if (s == 'SUBMITTED') return '已提交待确认'
+      if (s == 'FILED') return '已备案'
+      if (s == 'ONGOING') return '行程进行中'
+      if (s == 'DONE') return '已完成'
+      if (s == 'CANCELED') return '已取消'
       return s
     },
+    statusClass(s: string): string {
+      if (s == 'ONGOING') return 'ongoing'
+      if (s == 'DONE') return 'done'
+      if (s == 'CANCELED') return 'canceled'
+      if (s == 'FILED') return 'filed'
+      return 'draft'
+    },
     companionText(s: string): string {
-      if (s === 'PENDING') return '待确认'
-      if (s === 'CONFIRMED') return '已确认'
-      if (s === 'DECLINED') return '已拒绝'
+      if (s == 'PENDING') return '待确认'
+      if (s == 'ACCEPTED' || s == 'CONFIRMED') return '已确认'
+      if (s == 'REJECTED' || s == 'DECLINED') return '已拒绝'
       return s
     },
     fmt(iso: string): string {
@@ -116,6 +254,16 @@ export default {
         this.load()
       })
     },
+    doMockConfirm() {
+      confirmCompanion(this.id, true).then((res) => {
+        if (!res.ok) {
+          uni.showToast({ title: res.message ?? '模拟确认失败', icon: 'none' })
+          return
+        }
+        uni.showToast({ title: '已模拟确认', icon: 'success' })
+        this.load()
+      })
+    },
     doCancel() {
       uni.showModal({
         content: '取消后本次报备作废，确定吗？',
@@ -126,8 +274,38 @@ export default {
               uni.showToast({ title: res.message ?? '取消失败', icon: 'none' })
               return
             }
-            this.load()
+            uni.showToast({ title: '行程已取消', icon: 'success' })
+            setTimeout(() => {
+              uni.navigateBack()
+            }, 600)
           })
+        }
+      })
+    },
+    doShare() {
+      if (this.filing.id <= 0) {
+        uni.showToast({ title: '报备还在加载', icon: 'none' })
+        return
+      }
+      let companionText = '暂无'
+      if (this.companions.length > 0) {
+        companionText = ''
+        for (let i = 0; i < this.companions.length; i++) {
+          if (i > 0) companionText = companionText + '、'
+          companionText = companionText + this.companions[i].username
+        }
+      }
+      const text = '【徒步报备 · 行程分享】\n'
+        + '路线：' + (this.filing.routeName ?? '未命名路线') + '\n'
+        + '时间：' + this.fmt(this.filing.planStartAt) + ' → ' + this.fmt(this.filing.planEndAt) + '\n'
+        + '同行人：' + companionText + '\n'
+        + '回执号：' + (this.filing.receiptNo ?? '待生成') + '\n'
+        + '状态：' + this.statusText + '\n'
+        + '—— 请家人放心，我会按时打卡。'
+      uni.setClipboardData({
+        data: text,
+        success: (_) => {
+          uni.showToast({ title: '行程信息已复制，可发送给家人', icon: 'none', duration: 2500 })
         }
       })
     },
@@ -139,17 +317,37 @@ export default {
 </script>
 
 <style>
-.page { padding: 16px; background-color: #f5f7fa; flex: 1; }
+.page-root { display: flex; flex-direction: column; width: 100%; background-color: #f5f7fa; }
+.page-content { box-sizing: border-box; padding: 16px; padding-bottom: 96px; background-color: #f5f7fa; }
+.timeout-banner { margin-bottom: 12px; padding: 12px 14px; background-color: #d93025; border-radius: 10px; }
+.timeout-text { font-size: 13px; font-weight: bold; color: #ffffff; line-height: 19px; }
 .card { background-color: #ffffff; border-radius: 12px; padding: 16px; margin-bottom: 12px; }
 .row { display: flex; flex-direction: row; align-items: center; justify-content: space-between; }
 .big { font-size: 20px; font-weight: bold; color: #1f2d3d; }
+.big.draft { color: #8492a6; }
+.big.filed { color: #2b5876; }
+.big.ongoing { color: #d9822b; }
+.big.done { color: #6b8f6b; }
+.big.canceled { color: #c45656; }
 .receipt { font-size: 12px; color: #8492a6; }
 .route { margin-top: 10px; font-size: 15px; color: #1f2d3d; }
 .time { margin-top: 6px; font-size: 13px; color: #8492a6; }
 .kv { display: flex; flex-direction: row; justify-content: space-between; margin-top: 12px; }
 .k { font-size: 13px; color: #8492a6; }
 .v { font-size: 13px; color: #1f2d3d; }
-.card-title { font-size: 14px; color: #606266; margin-bottom: 10px; }
+.card-title { font-size: 14px; color: #606266; margin-bottom: 12px; }
+.timeline { padding-left: 4px; }
+.step { display: flex; flex-direction: row; align-items: flex-start; padding-bottom: 16px; position: relative; }
+.mark { width: 9px; height: 9px; border-radius: 5px; margin-top: 4px; margin-right: 10px; background-color: #d8dee6; }
+.mark.done { background-color: #6b8f6b; }
+.mark.current { background-color: #2b5876; }
+.mark.canceled { background-color: #c45656; }
+.step-body { flex: 1; }
+.step-title { font-size: 14px; color: #1f2d3d; }
+.step-title.todo { color: #a0a6b0; }
+.step-title.current { color: #2b5876; font-weight: bold; }
+.step-title.canceled { color: #c45656; }
+.step-desc { margin-top: 4px; font-size: 12px; color: #8492a6; line-height: 18px; }
 .row-line { display: flex; flex-direction: row; justify-content: space-between; padding: 8px 0; }
 .tag { font-size: 12px; color: #2b5876; }
 .actions { margin-top: 8px; }

@@ -1,0 +1,239 @@
+// Mock 种子数据：对应 db/seed/dev_seed.sql 的杭州路线与风险点。
+// 坐标统一 WGS-84，lng 在前；这里的数据只用于本地演示，不写回后端。
+import type { RouteVO, RiskPointVO, FilingVO, WarningVO } from '../types.uts'
+
+export const MOCK_USERNAME: string = 'demo'
+export const MOCK_PASSWORD: string = 'demo123456'
+
+export function seedRoutes(): RouteVO[] {
+  const list: RouteVO[] = []
+
+  list.push({
+    id: 1,
+    name: '西湖群山人字线',
+    difficulty: 'EASY',
+    description: '从九溪出发，沿西湖群山走一个人字，路况成熟，适合第一次报备。',
+    distanceM: 6800,
+    line: [
+      [120.1150, 30.2400],
+      [120.1220, 30.2435],
+      [120.1310, 30.2450],
+      [120.1380, 30.2405],
+      [120.1340, 30.2350]
+    ]
+  } as RouteVO)
+
+  list.push({
+    id: 2,
+    name: '午潮山北坡线',
+    difficulty: 'MEDIUM',
+    description: '北坡林道与碎石路交替，雨后落石和溪谷涨水风险较高。',
+    distanceM: 9400,
+    line: [
+      [120.0450, 30.1820],
+      [120.0510, 30.1880],
+      [120.0575, 30.1930],
+      [120.0630, 30.1900],
+      [120.0610, 30.1830]
+    ]
+  } as RouteVO)
+
+  list.push({
+    id: 3,
+    name: '九龙山脊环线',
+    difficulty: 'HARD',
+    description: '山脊连续起伏，部分路段无手机信号，适合有经验的队伍。',
+    distanceM: 14200,
+    line: [
+      [120.2100, 30.3100],
+      [120.2180, 30.3180],
+      [120.2270, 30.3150],
+      [120.2320, 30.3060],
+      [120.2230, 30.3010],
+      [120.2130, 30.3040]
+    ]
+  } as RouteVO)
+
+  return list
+}
+
+export function seedRiskPoints(): RiskPointVO[] {
+  const list: RiskPointVO[] = []
+
+  list.push({
+    id: 201,
+    routeId: 2,
+    type: 'ROCKFALL',
+    level: 'HIGH',
+    lng: 120.0510,
+    lat: 30.1880,
+    description: '北坡落石带，雨后尤其注意，不要在山壁下停留。'
+  } as RiskPointVO)
+
+  list.push({
+    id: 202,
+    routeId: 2,
+    type: 'FLASH_FLOOD',
+    level: 'MEDIUM',
+    lng: 120.0575,
+    lat: 30.1930,
+    description: '溪谷段暴雨易涨水，听到水声变大立即向高处撤离。'
+  } as RiskPointVO)
+
+  list.push({
+    id: 203,
+    routeId: 3,
+    type: 'LOST_SIGNAL',
+    level: 'HIGH',
+    lng: 120.2180,
+    lat: 30.3180,
+    description: '山脊背侧无手机信号，出发前告知同行人集合点。'
+  } as RiskPointVO)
+
+  list.push({
+    id: 204,
+    routeId: 3,
+    type: 'STEEP',
+    level: 'MEDIUM',
+    lng: 120.2270,
+    lat: 30.3150,
+    description: '连续陡降，湿滑时建议使用登山杖。'
+  } as RiskPointVO)
+
+  list.push({
+    id: 205,
+    routeId: 1,
+    type: 'ANIMAL',
+    level: 'LOW',
+    lng: 120.1310,
+    lat: 30.2450,
+    description: '清晨和傍晚偶有野猪出没，结伴通行。'
+  } as RiskPointVO)
+
+  return list
+}
+
+export function seedFilings(): FilingVO[] {
+  const list: FilingVO[] = []
+
+  // 进行中，首页和报备 tab 都会展示
+  list.push({
+    id: 1003,
+    routeId: 2,
+    routeName: '午潮山北坡线',
+    planStartAt: '2026-11-12T09:00:00',
+    planEndAt: '2026-11-12T15:00:00',
+    status: 'ONGOING',
+    receiptNo: 'HZ20261112003',
+    checkInIntervalMin: 60,
+    nextCheckInAt: '2026-11-12T22:30:00',
+    checkInCount: 4,
+    companions: [
+      { userId: 2, username: 'demo_friend', status: 'ACCEPTED' }
+    ]
+  } as FilingVO)
+
+  // 待同行人确认
+  list.push({
+    id: 1002,
+    routeId: 3,
+    routeName: '九龙山脊环线',
+    planStartAt: '2026-11-16T07:30:00',
+    planEndAt: '2026-11-16T17:30:00',
+    status: 'SUBMITTED',
+    checkInIntervalMin: 60,
+    companions: [
+      { userId: 2, username: 'demo_friend', status: 'PENDING' }
+    ]
+  } as FilingVO)
+
+  // 草稿
+  list.push({
+    id: 1001,
+    routeId: 1,
+    routeName: '西湖群山人字线',
+    planStartAt: '2026-11-15T08:00:00',
+    planEndAt: '2026-11-15T12:00:00',
+    status: 'DRAFT',
+    checkInIntervalMin: 60
+  } as FilingVO)
+
+  // 已完成
+  list.push({
+    id: 1004,
+    routeId: 1,
+    routeName: '西湖群山人字线',
+    planStartAt: '2026-11-08T08:00:00',
+    planEndAt: '2026-11-08T12:30:00',
+    status: 'DONE',
+    receiptNo: 'HZ20261108004',
+    checkInIntervalMin: 60,
+    checkInCount: 6
+  } as FilingVO)
+
+  // 历史完成记录，给「我的」数据看板用
+  list.push({
+    id: 1005,
+    routeId: 2,
+    routeName: '午潮山北坡线',
+    planStartAt: '2026-10-26T08:00:00',
+    planEndAt: '2026-10-26T14:30:00',
+    status: 'DONE',
+    receiptNo: 'HZ20261026005',
+    checkInIntervalMin: 60,
+    checkInCount: 8
+  } as FilingVO)
+
+  list.push({
+    id: 1006,
+    routeId: 3,
+    routeName: '九龙山脊环线',
+    planStartAt: '2026-10-18T07:00:00',
+    planEndAt: '2026-10-18T17:00:00',
+    status: 'DONE',
+    receiptNo: 'HZ20261018006',
+    checkInIntervalMin: 60,
+    checkInCount: 10
+  } as FilingVO)
+
+  return list
+}
+
+export function seedWarnings(): WarningVO[] {
+  const list: WarningVO[] = []
+
+  list.push({
+    id: 301,
+    type: 'FLASH_FLOOD',
+    level: 'HIGH',
+    title: '午潮山北坡线山洪预警',
+    content: '预计未来 6 小时局地强降雨，溪谷段可能涨水，请勿在沟谷停留。',
+    status: 'ACTIVE',
+    publishedAt: '2026-11-12T16:20:00',
+    acked: false
+  } as WarningVO)
+
+  list.push({
+    id: 302,
+    type: 'LOST_SIGNAL',
+    level: 'MEDIUM',
+    title: '九龙山脊环线局部无信号',
+    content: '山脊背侧约 2 公里无手机信号，请提前下载离线路线并告知集合点。',
+    status: 'ACTIVE',
+    publishedAt: '2026-11-12T12:10:00',
+    acked: true
+  } as WarningVO)
+
+  list.push({
+    id: 303,
+    type: 'STEEP',
+    level: 'LOW',
+    title: '西湖群山人字线陡坡湿滑',
+    content: '近期露水较重，土路下坡湿滑，建议穿防滑鞋并使用登山杖。',
+    status: 'ACTIVE',
+    publishedAt: '2026-11-11T18:40:00',
+    acked: false
+  } as WarningVO)
+
+  return list
+}

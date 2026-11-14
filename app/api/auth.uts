@@ -1,14 +1,34 @@
 // 登录 / 注册 / 个人信息
 import { get, post, put, saveTokens, clearTokens, R } from './request.uts'
-import type { TokenResponse, FilingVO } from './types.uts'
+import type { TokenResponse } from './types.uts'
 
-export function login(username: string, password: string): Promise<R<TokenResponse>> {
-  const body: UTSJSONObject = { username: username, password: password }
-  return post<TokenResponse>('/app/auth/login', body)
+// 后端（以及 Mock）返回的是 UTSJSONObject，必须在 API 边界手动搬成 TokenResponse。
+// 不能写 res.data as TokenResponse，Kotlin 运行时对象仍是 UTSJSONObject，会抛 ClassCastException。
+function parseToken(o: UTSJSONObject): TokenResponse {
+  return {
+    accessToken: o.getString('accessToken') ?? '',
+    refreshToken: o.getString('refreshToken') ?? '',
+    userId: o.getNumber('userId') ?? 0,
+    username: o.getString('username') ?? '',
+    role: o.getString('role') ?? ''
+  } as TokenResponse
 }
 
-export function register(body: UTSJSONObject): Promise<R<TokenResponse>> {
-  return post<TokenResponse>('/app/auth/register', body)
+export async function login(username: string, password: string): Promise<R<TokenResponse>> {
+  const body: UTSJSONObject = { username: username, password: password }
+  const res = await post<UTSJSONObject>('/app/auth/login', body)
+  if (!res.ok || res.data == null) {
+    return { ok: false, message: res.message ?? '登录失败' } as R<TokenResponse>
+  }
+  return { ok: true, data: parseToken(res.data!) } as R<TokenResponse>
+}
+
+export async function register(body: UTSJSONObject): Promise<R<TokenResponse>> {
+  const res = await post<UTSJSONObject>('/app/auth/register', body)
+  if (!res.ok || res.data == null) {
+    return { ok: false, message: res.message ?? '注册失败' } as R<TokenResponse>
+  }
+  return { ok: true, data: parseToken(res.data!) } as R<TokenResponse>
 }
 
 export function me(): Promise<R<UTSJSONObject>> {

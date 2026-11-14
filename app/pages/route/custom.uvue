@@ -1,0 +1,139 @@
+<template>
+  <view class="page-root" :style="'height:' + pageHeight">
+    <scroll-view scroll-y="true" style="height: 100%; flex: 1; width: 100%;">
+    <view class="page-content">
+      <view class="card">
+        <text class="title">自定义路线</text>
+        <text class="sub">手填起终点，生成一条简单折线；不需要地图选点。</text>
+      </view>
+
+      <view class="card">
+        <text class="label">路线名称</text>
+        <input class="input" v-model="name" placeholder="例如：周末拉练线" :disabled="saving" />
+
+        <text class="label">难度</text>
+        <picker :range="difficultyLabels" :value="difficultyIndex" @change="onDifficultyChange">
+          <view class="picker">{{ difficultyLabels[difficultyIndex] }}</view>
+        </picker>
+
+        <text class="label">距离（公里）</text>
+        <input class="input" type="number" v-model="distanceKm" placeholder="例如 6.8" :disabled="saving" />
+
+        <text class="label">起点坐标（WGS-84）</text>
+        <view class="coord-row">
+          <input class="input coord" type="number" v-model="startLng" placeholder="经度 120.1150" :disabled="saving" />
+          <input class="input coord" type="number" v-model="startLat" placeholder="纬度 30.2400" :disabled="saving" />
+        </view>
+
+        <text class="label">终点坐标（WGS-84）</text>
+        <view class="coord-row">
+          <input class="input coord" type="number" v-model="endLng" placeholder="经度 120.1380" :disabled="saving" />
+          <input class="input coord" type="number" v-model="endLat" placeholder="纬度 30.2405" :disabled="saving" />
+        </view>
+
+        <text class="note">坐标统一按 WGS-84、经度在前填写。当前只做 Mock 折线，不接入任何地图 SDK。</text>
+      </view>
+
+      <button class="btn" :disabled="saving" @click="save">{{ saving ? '保存中…' : '保存并查看路线' }}</button>
+      <text v-if="isMock" class="mock-tip">示例数据 · 自定义路线只写入 Mock 内存</text>
+    </view>
+  </scroll-view>
+  </view>
+</template>
+
+<script lang="uts">
+import { createRoute } from '@/api/route.uts'
+import { ensureLoggedIn } from '@/utils/guard.uts'
+import { USE_MOCK } from '@/api/env.uts'
+
+export default {
+  data() {
+    return {
+      pageHeight: (uni.getSystemInfoSync().windowHeight as number) + 'px',
+      name: '' as string,
+      difficultyIndex: 0 as number,
+      difficultyLabels: ['轻松', '中等', '困难'] as string[],
+      difficultyValues: ['EASY', 'MEDIUM', 'HARD'] as string[],
+      distanceKm: '6.8' as string,
+      startLng: '120.1150' as string,
+      startLat: '30.2400' as string,
+      endLng: '120.1380' as string,
+      endLat: '30.2405' as string,
+      saving: false as boolean,
+      isMock: USE_MOCK
+    }
+  },
+  onLoad() {
+    ensureLoggedIn()
+  },
+  methods: {
+    onDifficultyChange(e: UniPickerChangeEvent) {
+      this.difficultyIndex = e.detail.value as number
+    },
+    save() {
+      if (this.saving) return
+      const routeName = this.name.trim()
+      if (routeName.length < 2) {
+        uni.showToast({ title: '请填写路线名称', icon: 'none' })
+        return
+      }
+      const km = parseFloat(this.distanceKm)
+      if (isNaN(km) || km <= 0 || km > 100) {
+        uni.showToast({ title: '距离需在 0–100 公里之间', icon: 'none' })
+        return
+      }
+      const slng = parseFloat(this.startLng)
+      const slat = parseFloat(this.startLat)
+      const elng = parseFloat(this.endLng)
+      const elat = parseFloat(this.endLat)
+      if (isNaN(slng) || isNaN(slat) || isNaN(elng) || isNaN(elat)) {
+        uni.showToast({ title: '请填写完整的起终点坐标', icon: 'none' })
+        return
+      }
+      if (slng < -180 || slng > 180 || elng < -180 || elng > 180 ||
+          slat < -90 || slat > 90 || elat < -90 || elat > 90) {
+        uni.showToast({ title: '坐标范围不正确', icon: 'none' })
+        return
+      }
+
+      const line: number[][] = []
+      line.push([slng, slat])
+      line.push([(slng + elng) / 2, (slat + elat) / 2])
+      line.push([elng, elat])
+
+      const body: UTSJSONObject = {
+        name: routeName,
+        difficulty: this.difficultyValues[this.difficultyIndex],
+        distanceM: Math.round(km * 1000),
+        description: '用户自定义路线（Mock）',
+        line: line
+      }
+      this.saving = true
+      createRoute(body).then((res) => {
+        this.saving = false
+        if (!res.ok || res.data == null) {
+          uni.showToast({ title: res.message ?? '保存失败', icon: 'none' })
+          return
+        }
+        uni.redirectTo({ url: '/pages/route/detail?id=' + res.data!.id })
+      })
+    }
+  }
+}
+</script>
+
+<style>
+.page-root { display: flex; flex-direction: column; width: 100%; background-color: #f5f7fa; }
+.page-content { box-sizing: border-box; padding: 16px; background-color: #f5f7fa; }
+.card { background-color: #ffffff; border-radius: 12px; padding: 16px; margin-bottom: 12px; }
+.title { font-size: 20px; font-weight: bold; color: #1f2d3d; }
+.sub { margin-top: 8px; font-size: 13px; color: #8492a6; line-height: 20px; }
+.label { margin-top: 14px; margin-bottom: 6px; font-size: 13px; color: #606266; }
+.picker { background-color: #f5f7fa; border-radius: 8px; padding: 12px; font-size: 15px; color: #1f2d3d; }
+.input { background-color: #f5f7fa; border-radius: 8px; padding: 12px; font-size: 15px; color: #1f2d3d; }
+.coord-row { display: flex; flex-direction: row; }
+.coord { flex: 1; margin-right: 8px; }
+.note { margin-top: 14px; font-size: 12px; color: #8492a6; line-height: 19px; }
+.btn { background-color: #2b5876; color: #ffffff; border-radius: 10px; font-size: 16px; }
+.mock-tip { margin-top: 12px; font-size: 11px; color: #a0a6b0; text-align: center; }
+</style>
