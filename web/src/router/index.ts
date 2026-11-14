@@ -12,8 +12,14 @@ const router = createRouter({
     {
       path: '/',
       component: () => import('@/layout/AppLayout.vue'),
-      redirect: '/filings',
+      redirect: '/dashboard',
       children: [
+        {
+          path: 'dashboard',
+          name: 'dashboard',
+          component: () => import('@/views/Dashboard.vue'),
+          meta: { title: '总览' }
+        },
         {
           path: 'filings',
           name: 'filings',
@@ -24,7 +30,7 @@ const router = createRouter({
           path: 'filings/:id',
           name: 'filing-detail',
           component: () => import('@/views/FilingDetail.vue'),
-          meta: { title: '备案详情' }
+          meta: { title: '备案详情', activeMenu: '/filings' }
         },
         {
           path: 'routes',
@@ -49,6 +55,12 @@ const router = createRouter({
           name: 'anomalies',
           component: () => import('@/views/AnomalyList.vue'),
           meta: { title: '异常处置' }
+        },
+        {
+          path: ':pathMatch(.*)*',
+          name: 'not-found',
+          component: () => import('@/views/NotFound.vue'),
+          meta: { title: '页面不存在' }
         }
       ]
     }

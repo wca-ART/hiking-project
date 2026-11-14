@@ -16,6 +16,9 @@ export interface RiskPointPayload {
   lng: number
   lat: number
   description?: string
+  imageUrl?: string
+  validFrom?: string
+  validTo?: string
   status?: string
 }
 
@@ -41,6 +44,10 @@ export function listRiskPoints(routeId?: number) {
 
 export function createRiskPoint(payload: RiskPointPayload) {
   return post<RiskPointVO>('/admin/risk-points', payload)
+}
+
+export function updateRiskPoint(id: number, payload: RiskPointPayload) {
+  return put<RiskPointVO>(`/admin/risk-points/${id}`, payload)
 }
 
 export function deleteRiskPoint(id: number) {

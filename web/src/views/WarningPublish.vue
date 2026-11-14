@@ -4,6 +4,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { listRoutes } from '@/api/route'
 import { listWarnings, publishWarning, retractWarning } from '@/api/warning'
 import type { RouteVO, WarningVO } from '@/types/api'
+import { WARNING_LEVEL, WARNING_STATUS, WARNING_TYPE, labelOf, tagOf } from '@/constants/enums'
 
 const loading = ref(false)
 const submitting = ref(false)
@@ -41,6 +42,8 @@ async function load() {
     const res = await listWarnings(status.value || undefined, page.value, 10)
     list.value = res.list
     total.value = res.total
+  } catch {
+    // 错误提示由 api/request.ts 的拦截器统一弹出
   } finally {
     loading.value = false
   }
@@ -72,14 +75,29 @@ async function publish() {
 }
 
 async function retract(row: WarningVO) {
-  await ElMessageBox.confirm(`确认撤回「${row.title}」？`, '提示', { type: 'warning' })
-  await retractWarning(row.id)
-  ElMessage.success('已撤回')
-  await load()
+  const confirmed = await ElMessageBox.confirm(`确认撤回「${row.title}」？`, '提示', {
+    type: 'warning'
+  })
+    .then(() => true)
+    .catch(() => false)
+  if (!confirmed) {
+    return
+  }
+  try {
+    await retractWarning(row.id)
+    ElMessage.success('已撤回')
+    await load()
+  } catch {
+    // 错误提示由 api/request.ts 的拦截器统一弹出
+  }
 }
 
 onMounted(async () => {
-  routes.value = await listRoutes()
+  try {
+    routes.value = await listRoutes()
+  } catch {
+    // 错误提示由拦截器处理，路线下拉保持为空即可
+  }
   await load()
 })
 </script>
@@ -140,9 +158,23 @@ onMounted(async () => {
       <el-table v-loading="loading" :data="list" border stripe>
         <el-table-column prop="id" label="ID" width="70" />
         <el-table-column prop="title" label="标题" min-width="220" show-overflow-tooltip />
-        <el-table-column prop="type" label="类型" width="110" />
-        <el-table-column prop="level" label="等级" width="90" />
-        <el-table-column prop="status" label="状态" width="110" />
+        <el-table-column label="类型" width="110">
+        <template #default="{ row }">{{ labelOf(WARNING_TYPE, row.type) }}</template>
+      </el-table-column>
+      <el-table-column label="等级" width="90">
+        <template #default="{ row }">
+          <el-tag :type="tagOf(WARNING_LEVEL, row.level).type" effect="light">
+            {{ tagOf(WARNING_LEVEL, row.level).label }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="状态" width="110">
+        <template #default="{ row }">
+          <el-tag :type="tagOf(WARNING_STATUS, row.status).type" effect="light">
+            {{ tagOf(WARNING_STATUS, row.status).label }}
+          </el-tag>
+        </template>
+      </el-table-column>
         <el-table-column label="发布时间" width="180">
           <template #default="{ row }">
             {{ row.publishedAt ? new Date(row.publishedAt).toLocaleString() : '—' }}
@@ -160,6 +192,9 @@ onMounted(async () => {
             </el-button>
           </template>
         </el-table-column>
+        <template #empty>
+          <el-empty description="还没有发布过预警" :image-size="80" />
+        </template>
       </el-table>
       <el-pagination
         v-model:current-page="page"
