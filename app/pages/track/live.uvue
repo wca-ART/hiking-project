@@ -17,7 +17,7 @@
 
     <view class="card tips">
       <text class="card-title">记录说明</text>
-      <text class="tip">· 每 60 秒采一个点，攒够 20 个点或 5 分钟自动上传</text>
+      <text class="tip">· 每 30 秒主动获取一次定位，攒够 20 个点或 5 分钟自动上传</text>
       <text class="tip">· 精度差于 100 米的点会被丢掉</text>
       <text class="tip">· 偏出计划线 300 米会在这里提示，回到线内即恢复</text>
       <text class="tip">· 断网时点先存本地，联网后自动补传（待实现补传调度）</text>
@@ -41,7 +41,8 @@ export default {
       lng: 0.0,
       lat: 0.0,
       hint: '准备好就点「开始记录」',
-      session: null as TrailSession | null
+      session: null as TrailSession | null,
+      pollTimer: 0
     }
   },
   onLoad(opt: OnLoadOptions) {
@@ -49,6 +50,7 @@ export default {
     this.id = raw == null ? 0 : parseInt(raw as string) as number
   },
   onUnload() {
+    this.stopPolling()
     if (this.session != null) {
       this.session!.stop()
     }
@@ -99,8 +101,40 @@ export default {
       s.start(this.id, [])
       this.session = s
       this.recording = true
-      this.hint = '正在记录，息屏也会继续'
+      this.hint = '正在记录，请保持 App 在前台'
       this.tick()
+      this.startPolling()
+    },
+    // 兜底：持续定位回调不触发时，主动定时取点
+    startPolling() {
+      this.stopPolling()
+      this.pollOnce()
+      this.pollTimer = setInterval(() => { this.pollOnce() }, 30000)
+    },
+    stopPolling() {
+      if (this.pollTimer != 0) {
+        clearInterval(this.pollTimer)
+        this.pollTimer = 0
+      }
+    },
+    pollOnce() {
+      if (this.session == null) return
+      uni.getLocation({
+        type: 'wgs84',
+        isHighAccuracy: true,
+        success: (res) => {
+          const acc: number = res.accuracy == null ? 999 : res.accuracy
+          const alt: number = res.altitude == null ? 0 : res.altitude
+          this.session!.addPoint(res.longitude, res.latitude, acc, alt)
+          this.lng = res.longitude
+          this.lat = res.latitude
+          this.buffered = this.session!.buffered
+          this.hint = '定位成功（精度 ' + acc.toFixed(1) + ' 米）'
+        },
+        fail: (err) => {
+          this.hint = '定位失败：' + (err.errMsg ?? '未知错误')
+        }
+      })
     },
     tick() {
       if (!this.recording || this.session == null) return
@@ -117,6 +151,7 @@ export default {
       })
     },
     stop() {
+      this.stopPolling()
       if (this.session != null) {
         this.session!.stop()
       }

@@ -61,6 +61,13 @@ export class TrailSession {
     return this.recorder.flush()
   }
 
+  // 兜底：页面用 uni.getLocation 主动取到点后，交给同一个缓冲区
+  addPoint(lng: number, lat: number, accuracy: number, altitude: number): void {
+    this.lng = lng
+    this.lat = lat
+    this.recorder.add(lng, lat, accuracy, altitude)
+  }
+
   private startLocation(): void {
     // 保活定位属于 keepalive-location 模块；这里只用 uni 的持续定位做兜底
     uni.startLocationUpdate({
