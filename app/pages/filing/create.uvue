@@ -1,0 +1,299 @@
+<template>
+  <scroll-view class="page" scroll-y="true">
+    <view class="card">
+      <view class="draft-tip" v-if="draftId.length > 0">
+        <text class="draft-tip-text">正在编辑草稿（仅存本机，提交后才进数据库）</text>
+      </view>
+
+      <text class="label">路线</text>
+      <view class="seg">
+        <view class="seg-item" :class="useCustom ? '' : 'seg-on'" @click="useCustom = false">选预设路线</view>
+        <view class="seg-item" :class="useCustom ? 'seg-on' : ''" @click="switchCustom">自定义路线</view>
+      </view>
+
+      <picker v-if="!useCustom" :range="routeNames" @change="onRouteChange">
+        <view class="picker">{{ routeNames.length > 0 ? routeNames[routeIndex] : '还没有预设路线' }}</view>
+      </picker>
+
+      <view v-else class="custom-box">
+        <text class="custom-line">{{ customLine.length == 0 ? '还没画线' : customLine.length + ' 个点 · ' + customKm }}</text>
+        <button class="mini" @click="goDraw">{{ customLine.length == 0 ? '在地图上点划' : '重新点划' }}</button>
+      </view>
+
+      <text class="label">出行日期</text>
+      <picker mode="date" :value="planDate" @change="onDateChange">
+        <view class="picker">{{ planDate }}</view>
+      </picker>
+
+      <text class="label">出发时间</text>
+      <picker mode="time" :value="startTime" @change="onTimeChange">
+        <view class="picker">{{ startTime }}</view>
+      </picker>
+
+      <text class="label">预计时长（小时）</text>
+      <input class="input" type="number" v-model="hours" placeholder="例如 6" />
+
+      <text class="label">打卡间隔（分钟）</text>
+      <input class="input" type="number" v-model="intervalMin" placeholder="15 - 120，默认 30" />
+
+      <text class="label">同行人用户名（逗号分隔，可留空）</text>
+      <input class="input" v-model="companions" placeholder="zhangsan,lisi" />
+
+      <text class="label">备注（可留空）</text>
+      <input class="input" v-model="remark" placeholder="同行人数、装备、车辆等" />
+    </view>
+
+    <button class="btn" :disabled="saving" @click="save(true)">{{ saving ? '提交中…' : '创建并提交报备' }}</button>
+    <button class="btn ghost" :disabled="saving" @click="save(false)">仅保存草稿（不提交）</button>
+  </scroll-view>
+</template>
+
+<script lang="uts">
+import { listRoutes } from '@/api/route.uts'
+import { createFiling } from '@/api/filing.uts'
+import { distanceMeters } from '@/store/offline.uts'
+import { loadCustomLine } from '@/store/customLine.uts'
+import { getDraft, saveDraft, removeDraft, lineToStr, parseLineStr } from '@/store/drafts.uts'
+import type { LocalDraft } from '@/store/drafts.uts'
+
+import type { RouteVO } from '@/api/types.uts'
+
+export default {
+  data() {
+    return {
+      routes: [] as RouteVO[],
+      routeNames: [] as string[],
+      routeIndex: 0,
+      planDate: '',
+      startTime: '08:00',
+      hours: '6',
+      intervalMin: '30',
+      companions: '',
+      remark: '',
+      saving: false,
+      useCustom: false,
+      customLine: [] as number[][],
+      customKm: '—',
+      /** 正在编辑的本地草稿 id（空串=新报备） */
+      draftId: '',
+      /** 草稿里记录的原路线 id，等 routes 加载完再定位到下拉项 */
+      draftRouteId: 0
+    }
+  },
+  onShow() {
+    // 从自定义路线页返回：把画好的点接过来
+    if (this.useCustom) {
+      this.loadCustomDraft()
+    }
+  },
+  onLoad(opt: OnLoadOptions) {
+    const d = new Date()
+    const mm = (d.getMonth() + 1) < 10 ? '0' + (d.getMonth() + 1) : '' + (d.getMonth() + 1)
+    const dd = d.getDate() < 10 ? '0' + d.getDate() : '' + d.getDate()
+    this.planDate = d.getFullYear() + '-' + mm + '-' + dd
+    const c = opt.get('custom')
+    if (c != null) {
+      this.useCustom = true
+      this.loadCustomDraft()
+    }
+    const draft = opt.get('draft')
+    if (draft != null) {
+      this.applyDraft(draft)
+    }
+    this.loadRoutes()
+  },
+  methods: {
+    pad2(n: number): string {
+      return n < 10 ? '0' + n : '' + n
+    },
+    // 把草稿里的值回填到表单（时间存的是 ISO/UTC，这里转回本地的日期与时刻）
+    applyDraft(id: string) {
+      const d = getDraft(id)
+      if (d == null) return
+      this.draftId = d.id
+      this.draftRouteId = d.routeId
+      const sd = new Date(d.planStartAt)
+      if (!isNaN(sd.getTime())) {
+        this.planDate = sd.getFullYear() + '-' + this.pad2(sd.getMonth() + 1) + '-' + this.pad2(sd.getDate())
+        this.startTime = this.pad2(sd.getHours()) + ':' + this.pad2(sd.getMinutes())
+      }
+      const st = new Date(d.planStartAt).getTime()
+      const et = new Date(d.planEndAt).getTime()
+      if (!isNaN(st) && !isNaN(et) && et > st) {
+        this.hours = '' + Math.round((et - st) / 3600000)
+      }
+      if (d.interval > 0) this.intervalMin = '' + d.interval
+      this.remark = d.remark
+      this.companions = d.companions
+      if (d.lineStr.length > 0) {
+        this.useCustom = true
+        this.customLine = parseLineStr(d.lineStr)
+        this.customKm = this.lineKmText(this.customLine)
+      } else {
+        this.useCustom = false
+      }
+    },
+    lineKmText(line: number[][]): string {
+      let m = 0
+      for (let i = 1; i < line.length; i++) {
+        m += distanceMeters(line[i - 1][0], line[i - 1][1], line[i][0], line[i][1])
+      }
+      return m > 0 ? (m / 1000).toFixed(2) + ' km' : '—'
+    },
+    loadRoutes() {
+      listRoutes().then((res) => {
+        if (res.ok) {
+          this.routes = res.list
+          const names: string[] = []
+          for (let i = 0; i < this.routes.length; i++) {
+            names.push(this.routes[i].name)
+          }
+          this.routeNames = names
+          if (this.draftRouteId > 0) {
+            for (let i = 0; i < this.routes.length; i++) {
+              if (this.routes[i].id == this.draftRouteId) {
+                this.routeIndex = i
+              }
+            }
+          }
+        }
+      })
+    },
+    switchCustom() {
+      this.useCustom = true
+      this.loadCustomDraft()
+    },
+    loadCustomDraft() {
+      const arr = loadCustomLine()
+      if (arr.length < 2) return
+      this.customLine = arr
+      this.customKm = this.lineKmText(arr)
+    },
+    goDraw() {
+      uni.navigateTo({ url: '/pages/route/custom?from=create' })
+    },
+    onRouteChange(e: UniPickerChangeEvent) {
+      this.routeIndex = e.detail.value as number
+    },
+    onDateChange(e: UniPickerChangeEvent) {
+      this.planDate = e.detail.value as string
+    },
+    onTimeChange(e: UniPickerChangeEvent) {
+      this.startTime = e.detail.value as string
+    },
+    // 把「日期 + 时间 + 时长」拼成后端要的 ISO 时间
+    planStartIso(): string {
+      // 必须带时区（toISOString 出 Z）：后端 FilingCreateRequest 的 planStartAt 是 Instant，
+      // 传 "2026-11-13T08:00:00" 这种不带偏移的串会 Jackson 反序列化失败 → 500。
+      const raw = this.planDate + 'T' + this.startTime + ':00'
+      const d = new Date(raw)
+      if (isNaN(d.getTime())) {
+        return new Date().toISOString()
+      }
+      return d.toISOString()
+    },
+    planEndIso(): string {
+      const h = parseInt(this.hours) as number
+      const safeH = isNaN(h) || h <= 0 ? 6 : h
+      const start = new Date(this.planStartIso())
+      const end = new Date(start.getTime() + safeH * 3600 * 1000)
+      return end.toISOString()
+    },
+    currentRouteName(): string {
+      if (this.useCustom) return '自定义路线'
+      if (this.routes.length == 0) return ''
+      return this.routes[this.routeIndex].name
+    },
+    currentRouteId(): number {
+      if (this.useCustom || this.routes.length == 0) return 0
+      return this.routes[this.routeIndex].id
+    },
+    // submit=false：只写本机草稿箱，绝不落库（需求3）
+    // submit=true：提交审核，成功后清掉对应草稿
+    save(submit: boolean) {
+      if (this.useCustom && this.customLine.length < 2) {
+        uni.showToast({ title: '先在地图上点划一条线', icon: 'none' })
+        return
+      }
+      if (submit && !this.useCustom && this.routes.length === 0) {
+        uni.showToast({ title: '请先在管理端录入路线', icon: 'none' })
+        return
+      }
+      const interval = parseInt(this.intervalMin) as number
+
+      if (!submit) {
+        const saved = saveDraft({
+          id: this.draftId,
+          routeId: this.currentRouteId(),
+          routeName: this.currentRouteName(),
+          planStartAt: this.planStartIso(),
+          planEndAt: this.planEndIso(),
+          interval: isNaN(interval) ? 30 : interval,
+          remark: this.remark,
+          companions: this.companions,
+          lineStr: this.useCustom ? lineToStr(this.customLine) : '',
+          updatedAt: ''
+        } as LocalDraft)
+        this.draftId = saved.id
+        uni.showToast({ title: '已存入草稿箱（未提交，不入库）', icon: 'none' })
+        return
+      }
+
+      // 显式标注可空类型：UTS 里 `cond ? null : number` 直接写进对象字面量容易推不出类型
+      const routeIdV: number | null = this.useCustom ? null : this.routes[this.routeIndex].id
+      const lineV: number[][] | null = this.useCustom ? this.customLine : null
+      const body: UTSJSONObject = {
+        routeId: routeIdV,
+        customLine: lineV,
+        planStartAt: this.planStartIso(),
+        planEndAt: this.planEndIso(),
+        checkInIntervalMin: isNaN(interval) ? 30 : interval,
+        remark: this.remark,
+        companionUsernames: this.companions.length === 0 ? [] : this.companions.split(','),
+        submit: submit
+      }
+      this.saving = true
+      createFiling(body).then((res) => {
+        this.saving = false
+        if (!res.ok || res.data == null) {
+          uni.showToast({ title: res.message ?? '创建失败', icon: 'none' })
+          return
+        }
+        // 提交成功：这份草稿已转正，从草稿箱移除
+        if (this.draftId.length > 0) {
+          removeDraft(this.draftId)
+          this.draftId = ''
+        }
+        const id = (res.data as UTSJSONObject).getNumber('id') ?? 0
+        uni.showModal({
+          title: '提交成功',
+          content: '报备已提交等待审核。管理员审核通过后，行程计时打卡才会开始，可在「出行记录」里查看审核状态。',
+          showCancel: false,
+          confirmText: '知道了',
+          success: () => {
+            uni.redirectTo({ url: '/pages/filing/detail?id=' + id })
+          }
+        })
+      })
+    }
+  }
+}
+</script>
+
+<style>
+.page { padding: 16px; background-color: #f5f7fa; height: 100%; }
+.card { background-color: #ffffff; border-radius: 12px; padding: 16px; }
+.label { font-size: 13px; color: #606266; margin-top: 14px; margin-bottom: 6px; }
+.picker { background-color: #f5f7fa; border-radius: 8px; padding: 12px; font-size: 15px; color: #1f2d3d; }
+.input { background-color: #f5f7fa; border-radius: 8px; padding: 12px; font-size: 15px; color: #1f2d3d; }
+.btn { margin-top: 16px; background-color: #2b5876; color: #ffffff; border-radius: 10px; font-size: 16px; }
+.btn.ghost { background-color: #eef2f6; color: #2b5876; }
+.seg { display: flex; flex-direction: row; background-color: #f5f7fa; border-radius: 8px; padding: 4px; }
+.seg-item { flex: 1; text-align: center; padding: 8px 0; font-size: 13px; color: #606266; border-radius: 6px; }
+.seg-on { background-color: #ffffff; color: #2b5876; font-weight: bold; }
+.custom-box { margin-top: 8px; display: flex; flex-direction: row; align-items: center; justify-content: space-between; background-color: #f5f7fa; border-radius: 8px; padding: 12px; }
+.custom-line { font-size: 13px; color: #1f2d3d; }
+.mini { background-color: #2b5876; color: #ffffff; border-radius: 8px; font-size: 12px; padding: 0 12px; }
+.draft-tip { background-color: #fff7e6; border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; }
+.draft-tip-text { font-size: 12px; color: #ad6800; }
+</style>

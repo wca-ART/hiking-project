@@ -1,0 +1,99 @@
+<template>
+  <scroll-view class="page" scroll-y="true">
+    <view class="top">
+      <text class="title">通知</text>
+      <text class="action" @click="readAll">全部已读</text>
+    </view>
+
+    <view v-for="n in list" :key="n.id" class="card" @click="open(n)">
+      <view class="row">
+        <text class="dot" v-if="!n.read">●</text>
+        <text class="card-title" :style="n.read ? 'color:#8492a6' : ''">{{ n.title }}</text>
+        <text class="time">{{ fmt(n.createdAt) }}</text>
+      </view>
+      <text class="content" v-if="n.content != null && n.content!.length > 0">{{ n.content! }}</text>
+    </view>
+
+    <view v-if="!loading && list.length === 0" class="card">
+      <text class="tip">还没有通知。报备状态变化、安全预警和异常提醒都会出现在这里。</text>
+    </view>
+  </scroll-view>
+</template>
+
+<script lang="uts">
+import { listNotifications, markRead, markAllRead } from '@/api/notification.uts'
+import type { NotificationVO } from '@/api/types.uts'
+
+export default {
+  data() {
+    return {
+      list: [] as NotificationVO[],
+      loading: true
+    }
+  },
+  onShow() {
+    this.load()
+  },
+  methods: {
+    load() {
+      this.loading = true
+      listNotifications().then((res) => {
+        this.loading = false
+        if (!res.ok) {
+          uni.showToast({ title: res.message ?? '加载失败', icon: 'none' })
+          return
+        }
+        this.list = res.list
+      })
+    },
+    fmt(iso: string): string {
+      if (iso == null || iso.length < 16) return ''
+      return iso.substring(5, 16).replace('T', ' ')
+    },
+    open(n: NotificationVO) {
+      if (!n.read) {
+        markRead(n.id).then((res) => {
+          if (res.ok) {
+            n.read = true
+            this.list = this.list.slice(0)
+          }
+        })
+      }
+      if (n.refType == 'FILING' && n.refId > 0) {
+        uni.navigateTo({ url: '/pages/filing/detail?id=' + n.refId })
+      } else if (n.refType == 'WARNING') {
+        uni.navigateTo({ url: '/pages/warning/list' })
+      }
+    },
+    readAll() {
+      markAllRead().then((res) => {
+        if (!res.ok) {
+          uni.showToast({ title: res.message ?? '操作失败', icon: 'none' })
+          return
+        }
+        const out: NotificationVO[] = []
+        for (let i = 0; i < this.list.length; i++) {
+          const n = this.list[i]
+          n.read = true
+          out.push(n)
+        }
+        this.list = out
+      })
+    }
+  }
+}
+</script>
+
+<style>
+.page { padding: 16px; background-color: #f5f7fa; height: 100%; }
+.top { display: flex; flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.title { font-size: 18px; font-weight: bold; color: #1f2d3d; }
+.action { font-size: 13px; color: #2b5876; }
+.card { background-color: #ffffff; border-radius: 12px; padding: 14px; margin-bottom: 10px; }
+.row { display: flex; flex-direction: row; align-items: center; }
+.dot { font-size: 10px; color: #c45656; margin-right: 6px; }
+.card-title { flex: 1; font-size: 15px; color: #1f2d3d; }
+.time { font-size: 12px; color: #a0a6b0; }
+.content { margin-top: 8px; font-size: 13px; color: #606266; line-height: 20px; }
+.tip { font-size: 13px; color: #a0a6b0; line-height: 21px; }
+</style>

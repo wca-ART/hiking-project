@@ -1,0 +1,296 @@
+// 与后端 contracts/openapi.yaml 对应的类型 + 解析函数。
+// 注意：uni-app x 运行时 res.data 是 UTSJSONObject，`as 自定义type` 会抛
+// ClassCastException（详见测试报告 P0-1），所以这里一律用「逐字段构造字面量」的方式转换。
+
+export type TokenResponse = {
+  accessToken: string
+  refreshToken: string
+  userId: number
+  username: string
+  role: string
+  nickname: string | null
+}
+
+export type RouteVO = {
+  id: number
+  name: string
+  difficulty: string
+  description: string | null
+  distanceM: number
+  line: number[][]
+}
+
+export type RiskPointVO = {
+  id: number
+  type: string
+  level: string
+  lng: number
+  lat: number
+  description: string | null
+  distanceM: number
+}
+
+export type CompanionVO = {
+  userId: number
+  username: string
+  status: string
+}
+
+export type FilingVO = {
+  id: number
+  routeId: number
+  routeName: string | null
+  ownerName: string | null
+  customLine: number[][]
+  planStartAt: string
+  planEndAt: string
+  status: string
+  receiptNo: string | null
+  remark: string | null
+  checkInIntervalMin: number
+  nextCheckInAt: string | null
+  lastCheckInAt: string | null
+  lastLng: number | null
+  lastLat: number | null
+  lastReportedAt: string | null
+  viewerIsOwner: boolean
+  companions: CompanionVO[]
+}
+
+export type WarningVO = {
+  id: number
+  type: string
+  level: string
+  title: string
+  content: string | null
+  status: string
+  publishedAt: string | null
+  acked: boolean
+  expired: boolean
+}
+
+export type NotificationVO = {
+  id: number
+  type: string
+  title: string
+  content: string | null
+  refType: string | null
+  refId: number
+  read: boolean
+  createdAt: string
+}
+
+export type TrackPointPayload = {
+  clientPointId: string
+  lng: number
+  lat: number
+  altitude: number
+  accuracy: number
+  capturedAt: string
+}
+
+export type PlaybackVO = {
+  filingId: number
+  line: number[][]
+  startAt: string | null
+  endAt: string | null
+  pointCount: number
+}
+
+// ---------- 结果容器：不用泛型，避免 `as R<T>` 的运行时强转 ----------
+
+export type JsonResult = {
+  ok: boolean
+  data: UTSJSONObject | null
+  message: string | null
+}
+
+export type TokenResult = {
+  ok: boolean
+  data: TokenResponse | null
+  message: string | null
+}
+
+export type FilingResult = {
+  ok: boolean
+  data: FilingVO | null
+  message: string | null
+}
+
+export type FilingListResult = {
+  ok: boolean
+  total: number
+  list: FilingVO[]
+  message: string | null
+}
+
+export type RouteListResult = {
+  ok: boolean
+  list: RouteVO[]
+  message: string | null
+}
+
+export type RiskListResult = {
+  ok: boolean
+  list: RiskPointVO[]
+  message: string | null
+}
+
+export type WarningListResult = {
+  ok: boolean
+  list: WarningVO[]
+  message: string | null
+}
+
+export type NotificationListResult = {
+  ok: boolean
+  list: NotificationVO[]
+  message: string | null
+}
+
+export type PlaybackResult = {
+  ok: boolean
+  data: PlaybackVO | null
+  message: string | null
+}
+
+// ---------- 解析 ----------
+
+function num(o: UTSJSONObject, key: string): number {
+  return o.getNumber(key) ?? 0
+}
+
+function str(o: UTSJSONObject, key: string): string | null {
+  return o.getString(key)
+}
+
+function bool(o: UTSJSONObject, key: string): boolean {
+  return o.getBoolean(key) ?? false
+}
+
+// 坐标线是 [[lng,lat], ...] 的嵌套数组。UTS 里没有 UTSJSONArray 这个类型，
+// 用 UTSArray<number> 作为元素类型，Kotlin 侧泛型擦除后按 Any 取值再转 number。
+function line(o: UTSJSONObject, key: string): number[][] {
+  const out: number[][] = []
+  const arr = o.getArray<UTSArray<number>>(key)
+  if (arr == null) return out
+  for (let i = 0; i < arr.length; i++) {
+    const pair = arr[i]
+    if (pair.length >= 2) {
+      out.push([pair[0], pair[1]])
+    }
+  }
+  return out
+}
+
+export function parseToken(o: UTSJSONObject): TokenResponse {
+  return {
+    accessToken: o.getString('accessToken') ?? '',
+    refreshToken: o.getString('refreshToken') ?? '',
+    userId: num(o, 'userId'),
+    username: o.getString('username') ?? '',
+    role: o.getString('role') ?? 'USER',
+    nickname: str(o, 'nickname')
+  }
+}
+
+export function parseCompanion(o: UTSJSONObject): CompanionVO {
+  return {
+    userId: num(o, 'userId'),
+    username: o.getString('username') ?? '',
+    status: o.getString('status') ?? 'PENDING'
+  }
+}
+
+export function parseCompanions(o: UTSJSONObject): CompanionVO[] {
+  const arr = o.getArray<UTSJSONObject>('companions')
+  const out: CompanionVO[] = []
+  if (arr == null) return out
+  for (let i = 0; i < arr.length; i++) {
+    out.push(parseCompanion(arr[i]))
+  }
+  return out
+}
+
+export function parseFiling(o: UTSJSONObject): FilingVO {
+  return {
+    id: num(o, 'id'),
+    routeId: num(o, 'routeId'),
+    routeName: str(o, 'routeName'),
+    ownerName: str(o, 'ownerName'),
+    customLine: line(o, 'customLine'),
+    planStartAt: o.getString('planStartAt') ?? '',
+    planEndAt: o.getString('planEndAt') ?? '',
+    status: o.getString('status') ?? 'DRAFT',
+    receiptNo: str(o, 'receiptNo'),
+    remark: str(o, 'remark'),
+    checkInIntervalMin: num(o, 'checkInIntervalMin'),
+    nextCheckInAt: str(o, 'nextCheckInAt'),
+    lastCheckInAt: str(o, 'lastCheckInAt'),
+    lastLng: o.getNumber('lastLng'),
+    lastLat: o.getNumber('lastLat'),
+    lastReportedAt: str(o, 'lastReportedAt'),
+    viewerIsOwner: o.getBoolean('viewerIsOwner') ?? true,
+    companions: parseCompanions(o)
+  }
+}
+
+export function parseRoute(o: UTSJSONObject): RouteVO {
+  return {
+    id: num(o, 'id'),
+    name: o.getString('name') ?? '',
+    difficulty: o.getString('difficulty') ?? 'MEDIUM',
+    description: str(o, 'description'),
+    distanceM: num(o, 'distanceM'),
+    line: line(o, 'line')
+  }
+}
+
+export function parseRiskPoint(o: UTSJSONObject): RiskPointVO {
+  return {
+    id: num(o, 'id'),
+    type: o.getString('type') ?? 'OTHER',
+    level: o.getString('level') ?? 'MEDIUM',
+    lng: num(o, 'lng'),
+    lat: num(o, 'lat'),
+    description: str(o, 'description'),
+    distanceM: num(o, 'distanceM')
+  }
+}
+
+export function parseWarning(o: UTSJSONObject): WarningVO {
+  return {
+    id: num(o, 'id'),
+    type: o.getString('type') ?? 'OTHER',
+    level: o.getString('level') ?? 'MEDIUM',
+    title: o.getString('title') ?? '',
+    content: str(o, 'content'),
+    status: o.getString('status') ?? '',
+    publishedAt: str(o, 'publishedAt'),
+    acked: bool(o, 'acked'),
+    expired: bool(o, 'expired')
+  }
+}
+
+export function parseNotification(o: UTSJSONObject): NotificationVO {
+  return {
+    id: num(o, 'id'),
+    type: o.getString('type') ?? '',
+    title: o.getString('title') ?? '',
+    content: str(o, 'content'),
+    refType: str(o, 'refType'),
+    refId: num(o, 'refId'),
+    read: bool(o, 'read'),
+    createdAt: o.getString('createdAt') ?? ''
+  }
+}
+
+export function parsePlayback(o: UTSJSONObject): PlaybackVO {
+  return {
+    filingId: num(o, 'filingId'),
+    line: line(o, 'line'),
+    startAt: str(o, 'startAt'),
+    endAt: str(o, 'endAt'),
+    pointCount: num(o, 'pointCount')
+  }
+}

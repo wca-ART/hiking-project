@@ -1,0 +1,54 @@
+<template>
+  <view class="page">
+    <view class="card">
+      <text class="title">同行人确认</text>
+      <text class="tip">报备 #{{ id }} 把你列为同行人，确认后该报备才算正式生效（最后一人确认后自动备案）。</text>
+    </view>
+    <button class="btn" :disabled="busy" @click="answer(true)">确认同行</button>
+    <button class="btn ghost" :disabled="busy" @click="answer(false)">拒绝</button>
+  </view>
+</template>
+
+<script lang="uts">
+import { confirmCompanion, filingDetail } from '@/api/filing.uts'
+
+export default {
+  data() {
+    return {
+      id: 0,
+      busy: false
+    }
+  },
+  onLoad(opt: OnLoadOptions) {
+    const raw = opt.get('id')
+    this.id = raw == null ? 0 : parseInt(raw as string) as number
+  },
+  methods: {
+    answer(accept: boolean) {
+      if (this.id <= 0) {
+        uni.showToast({ title: '缺少报备 ID', icon: 'none' })
+        return
+      }
+      this.busy = true
+      confirmCompanion(this.id, accept).then((res) => {
+        this.busy = false
+        if (!res.ok) {
+          uni.showToast({ title: res.message ?? '操作失败', icon: 'none' })
+          return
+        }
+        uni.showToast({ title: accept ? '已确认' : '已拒绝', icon: 'success' })
+        uni.navigateBack()
+      })
+    }
+  }
+}
+</script>
+
+<style>
+.page { padding: 16px; background-color: #f5f7fa; flex: 1; }
+.card { background-color: #ffffff; border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+.title { font-size: 18px; font-weight: bold; color: #1f2d3d; }
+.tip { margin-top: 10px; font-size: 13px; color: #606266; line-height: 21px; }
+.btn { margin-bottom: 10px; background-color: #2b5876; color: #ffffff; border-radius: 10px; font-size: 15px; }
+.btn.ghost { background-color: #eef2f6; color: #2b5876; }
+</style>

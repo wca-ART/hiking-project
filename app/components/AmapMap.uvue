@@ -1,0 +1,289 @@
+<!--
+  高德地图视图。依赖插件 uni_modules/uni-map-amap（已导入）。
+
+  Android Key 来自插件的 AndroidManifest.xml：
+    uni_modules/uni-map-amap/utssdk/app-android/AndroidManifest.xml
+    <meta-data android:name="com.amap.api.v2.apikey" android:value="..." />
+  没配 Key 时插件抛 500013（AMapAPIKey not configured），地图空白。
+
+  坐标系：入参 line / risks 一律 WGS-84（后端契约），显示前换成 GCJ-02。
+-->
+<template>
+  <view class="amap-box" :style="boxStyle">
+    <amap
+      id="hikingAmap"
+      class="amap"
+      :latitude="centerLat"
+      :longitude="centerLng"
+      :scale="zoom"
+      :markers="markers"
+      :polylines="polylines"
+      :include-points="includePoints"
+      :show-location="showLocation"
+      :enable-zoom="true"
+      :enable-scroll="true"
+      @tap="onMapTap"
+    ></amap>
+    <text v-if="tip.length > 0" class="hint">{{ tip }}</text>
+  </view>
+</template>
+
+<script lang="uts">
+import type { RiskPointVO } from '@/api/types.uts'
+import type { AmapAnchor, AmapLocationObject, AmapMapMarkerCallout, AmapMapMarkerLabel, AmapMarker, Polyline } from '@/uni_modules/uni-map-amap/utssdk/interface.uts'
+// 高德底图是 GCJ-02，我们库里全是 WGS-84（docs/contracts/coordinate.md）
+import { convertLine, wgs84ToGcj02, gcj02ToWgs84 } from '@/uni_modules/trail-core/utssdk/index.uts'
+import type { UniMapTapEvent } from '@/uni_modules/uni-map-amap/components/amap/global.uts'
+
+export default {
+  name: 'AmapMap',
+  props: {
+    // 编辑模式：点地图新增一个点（父组件用 @addpoint 接），点位带序号
+    editable: {
+      type: Boolean,
+      default: false
+    },
+    // 划线：[lng, lat] 数组，和后端 line 字段一致
+    line: {
+      type: Array as PropType<number[][]>,
+      default: (): number[][] => {
+        return [] as number[][]
+      }
+    },
+    // 沿线风险点
+    risks: {
+      type: Array as PropType<RiskPointVO[]>,
+      default: (): RiskPointVO[] => {
+        return [] as RiskPointVO[]
+      }
+    },
+    height: {
+      type: Number,
+      default: 360
+    },
+    zoom: {
+      type: Number,
+      default: 14
+    },
+    showLocation: {
+      type: Boolean,
+      default: true
+    },
+    // 底部提示条（离线包说明之类），空串就不显示
+    tip: {
+      type: String,
+      default: ''
+    }
+  },
+  computed: {
+    boxStyle(): string {
+      return 'height:' + this.height + 'px;'
+    },
+    // 显示用的 GCJ-02 折线（入参是 WGS-84）
+    gcjLine(): number[][] {
+      return convertLine(this.line, true)
+    },
+    // 没有点位时先落到西湖，避免地图一片空白
+    centerLng(): number {
+      if (this.gcjLine.length == 0) return 120.131
+      return this.gcjLine[0][0]
+    },
+    centerLat(): number {
+      if (this.gcjLine.length == 0) return 30.245
+      return this.gcjLine[0][1]
+    },
+    polylines(): Polyline[] {
+      const out: Polyline[] = []
+      const line = this.gcjLine
+      if (line.length < 2) return out
+      const pts: AmapLocationObject[] = []
+      for (let i = 0; i < line.length; i++) {
+        const loc: AmapLocationObject = {
+          longitude: line[i][0],
+          latitude: line[i][1]
+        }
+        pts.push(loc)
+      }
+      const one: Polyline = {
+        points: pts,
+        color: '#1677ffCC',
+        width: 6,
+        arrowLine: false,
+        dottedLine: false
+      }
+      out.push(one)
+      return out
+    },
+    // 让整条线自动落在视野里（高德用 include-points 自适应缩放）
+    includePoints(): AmapLocationObject[] {
+      const out: AmapLocationObject[] = []
+      const line = this.gcjLine
+      const n = line.length
+      if (n > 0) {
+        const step: number = n > 100 ? Math.ceil(n / 100) : 1
+        for (let i = 0; i < n; i += step) {
+          const loc: AmapLocationObject = {
+            longitude: line[i][0],
+            latitude: line[i][1]
+          }
+          out.push(loc)
+        }
+        const last: number[] = line[n - 1]
+        const tail: AmapLocationObject = {
+          longitude: last[0],
+          latitude: last[1]
+        }
+        out.push(tail)
+      }
+      for (let i = 0; i < this.risks.length; i++) {
+        const p: RiskPointVO = this.risks[i]
+        const g: number[] = wgs84ToGcj02(p.lng, p.lat)
+        const loc: AmapLocationObject = {
+          longitude: g[0],
+          latitude: g[1]
+        }
+        out.push(loc)
+      }
+      return out
+    },
+    markers(): AmapMarker[] {
+      const out: AmapMarker[] = []
+      const line = this.gcjLine
+      // 起点（编辑模式下第 1 个点的序号标记已经标了，不再重复插一个起点图钉）
+      if (line.length > 0 && !this.editable) {
+        const startCallout: AmapMapMarkerCallout = {
+          content: '起点',
+          color: '#1f2d3d',
+          fontSize: 12,
+          borderRadius: 4,
+          padding: 4,
+          display: 'BYCLICK'
+        }
+        const anchor: AmapAnchor = { x: 0.5, y: 1 }
+        const m: AmapMarker = {
+          id: 900000,
+          longitude: line[0][0],
+          latitude: line[0][1],
+          iconPath: '/static/map/start.png',
+          width: 26,
+          height: 34,
+          anchor: anchor,
+          title: '起点',
+          callout: startCallout
+        }
+        out.push(m)
+      }
+      // 编辑模式：每个点都标个序号，手指点错了能看出是第几个
+      if (this.editable) {
+        for (let i = 0; i < line.length; i++) {
+          const label: AmapMapMarkerLabel = {
+            content: '' + (i + 1),
+            color: '#ffffff',
+            fontSize: 11,
+            borderRadius: 7,
+            bgColor: '#2b5876',
+            padding: 2,
+            x: 0,
+            y: -6
+          }
+          const m2: AmapMarker = {
+            id: 910000 + i,
+            longitude: line[i][0],
+            latitude: line[i][1],
+            iconPath: '/static/map/start.png',
+            width: 20,
+            height: 26,
+            anchor: { x: 0.5, y: 1 },
+            title: '第 ' + (i + 1) + ' 个点',
+            label: label
+          }
+          out.push(m2)
+        }
+      }
+      for (let i = 0; i < this.risks.length; i++) {
+        const p: RiskPointVO = this.risks[i]
+        const g: number[] = wgs84ToGcj02(p.lng, p.lat)
+        const anchor: AmapAnchor = { x: 0.5, y: 1 }
+        const callout: AmapMapMarkerCallout = {
+          content: this.typeText(p.type) + '（' + this.levelText(p.level) + '）',
+          color: '#1f2d3d',
+          fontSize: 12,
+          borderRadius: 4,
+          padding: 4,
+          display: 'BYCLICK'
+        }
+        const m: AmapMarker = {
+          id: p.id,
+          longitude: g[0],
+          latitude: g[1],
+          iconPath: this.iconOf(p.level),
+          width: 24,
+          height: 32,
+          anchor: anchor,
+          title: this.typeText(p.type),
+          callout: callout
+        }
+        out.push(m)
+      }
+      return out
+    }
+  },
+  methods: {
+    // 插件回的点击坐标是高德原生 GCJ-02，库里统一 WGS-84，这里转回去再抛
+    onMapTap(e: UniMapTapEvent) {
+      if (!this.editable) return
+      const d = e.detail
+      if (d == null) return
+      const lngV = d.longitude
+      const latV = d.latitude
+      if (lngV == null || latV == null) return
+      const lng: number = lngV
+      const lat: number = latV
+      const w = gcj02ToWgs84(lng, lat)
+      this.$emit('addpoint', w)
+    },
+    iconOf(level: string): string {
+      if (level == 'HIGH') return '/static/map/risk-high.png'
+      if (level == 'MEDIUM') return '/static/map/risk-medium.png'
+      return '/static/map/risk-low.png'
+    },
+    typeText(t: string): string {
+      if (t == 'ROCKFALL') return '落石'
+      if (t == 'LANDSLIDE') return '滑坡'
+      if (t == 'FLASH_FLOOD') return '山洪'
+      if (t == 'STEEP') return '陡坡'
+      if (t == 'ANIMAL') return '野兽'
+      if (t == 'LOST_SIGNAL') return '无信号'
+      return '风险点'
+    },
+    levelText(l: string): string {
+      if (l == 'HIGH') return '高'
+      if (l == 'MEDIUM') return '中'
+      return '低'
+    }
+  }
+}
+</script>
+
+<style>
+.amap-box {
+  position: relative;
+  width: 100%;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.amap {
+  width: 100%;
+  height: 100%;
+}
+.hint {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  padding: 4px 8px;
+  border-radius: 10px;
+  background-color: #00000099;
+  color: #ffffff;
+  font-size: 11px;
+}
+</style>

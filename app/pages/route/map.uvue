@@ -1,0 +1,194 @@
+<!--
+  路线地图页：高德底图 + 预设路线折线 + 沿线风险点
+
+  入口：pages/route/detail 的「在地图上看这条线」按钮。
+  坐标系：接口拿到的 line / riskPoints 都是 WGS-84，AmapMap 内部换成 GCJ-02 再显示。
+
+  离线策略（与 pages/route/detail 一致）：
+    1. 有网：拉 routeDetail，成功后 saveRouteDetail 落到离线包
+    2. 无网：loadRouteDetail 用上次缓存渲染，顶部提示「离线包」
+  底图瓦片由高德 SDK 自己缓存（系统缓存目录），进程重启后仍会复用最近看过的区域。
+-->
+<template>
+  <view class="page">
+    <view class="head">
+      <text class="head-title">{{ title }}</text>
+      <text class="head-sub">{{ sub }}</text>
+      <text v-if="offline" class="head-offline">离线包：上次同步的内容</text>
+    </view>
+
+    <AmapMap
+      :line="line"
+      :risks="risks"
+      :height="mapH"
+      :zoom="14"
+      :tip="mapTip"
+      :show-location="true"
+    />
+
+    <view class="foot">
+      <view class="foot-item">
+        <text class="foot-num">{{ line.length }}</text>
+        <text class="foot-label">轨迹节点</text>
+      </view>
+      <view class="foot-item">
+        <text class="foot-num">{{ km }}</text>
+        <text class="foot-label">路线里程</text>
+      </view>
+      <view class="foot-item">
+        <text class="foot-num">{{ risks.length }}</text>
+        <text class="foot-label">风险点</text>
+      </view>
+    </view>
+
+    <button v-if="line.length > 0" class="btn" @click="goCreate">按这条线报备</button>
+  </view>
+</template>
+
+<script lang="uts">
+import { routeDetail } from '@/api/route.uts'
+import { loadRouteDetail, saveRouteDetail } from '@/store/offline.uts'
+import type { RouteVO, RiskPointVO } from '@/api/types.uts'
+import { parseRoute, parseRiskPoint } from '@/api/types.uts'
+import AmapMap from '@/components/AmapMap.uvue'
+
+export default {
+  components: { AmapMap },
+  data() {
+    return {
+      id: 0,
+      title: '路线地图',
+      sub: '正在加载…',
+      mapTip: '',
+      offline: false,
+      line: [] as number[][],
+      risks: [] as RiskPointVO[],
+      km: '—',
+      mapH: 420
+    }
+  },
+  onLoad(opt: OnLoadOptions) {
+    const raw = opt.get('id')
+    this.id = raw == null ? 0 : parseInt(raw as string) as number
+    this.load()
+  },
+  onReady() {
+    // 简单自适应：屏幕高度减去头部与底部信息条
+    const info = uni.getWindowInfo()
+    const h = info.windowHeight - 150
+    this.mapH = h > 260 ? h : 260
+  },
+  methods: {
+    load() {
+      routeDetail(this.id).then((res) => {
+        if (!res.ok || res.data == null) {
+          this.useOffline(res.message ?? '加载失败')
+          return
+        }
+        const o = res.data!
+        const ro = o.getJSON('route')
+        if (ro == null) {
+          this.useOffline('路线数据为空')
+          return
+        }
+        const r: RouteVO = parseRoute(ro as UTSJSONObject)
+        const arr = o.getArray<UTSJSONObject>('riskPoints')
+        const risks: RiskPointVO[] = []
+        if (arr != null) {
+          for (let i = 0; i < arr.length; i++) {
+            risks.push(parseRiskPoint(arr[i]))
+          }
+        }
+        this.apply(r, risks)
+        this.offline = false
+        this.mapTip = ''
+        saveRouteDetail(r, risks)
+      })
+    },
+    useOffline(reason: string) {
+      const cached = loadRouteDetail(this.id)
+      if (cached.route == null) {
+        this.mapTip = '没有离线包，联网后再来看地图'
+        this.sub = reason
+        return
+      }
+      this.apply(cached.route as RouteVO, cached.risks)
+      this.offline = true
+      this.mapTip = '离线包：底图可能需要联网加载'
+    },
+    apply(r: RouteVO, risks: RiskPointVO[]) {
+      this.title = r.name
+      const m = r.distanceM ?? 0
+      this.km = m > 0 ? (m / 1000).toFixed(2) : '—'
+      this.sub = this.mapDifficulty(r.difficulty) + ' · 共 ' + risks.length + ' 处风险点'
+      this.line = r.line
+      this.risks = risks
+    },
+    mapDifficulty(d: string): string {
+      if (d == 'EASY') return '轻松'
+      if (d == 'MEDIUM') return '中等'
+      if (d == 'HARD') return '困难'
+      if (d == 'EXTREME') return '极难'
+      return d
+    },
+    goCreate() {
+      uni.navigateTo({ url: '/pages/filing/create' })
+    }
+  }
+}
+</script>
+
+<style>
+.page {
+  flex: 1;
+  background-color: #f5f7fa;
+  padding: 12px;
+}
+.head {
+  padding: 4px 4px 10px 4px;
+}
+.head-title {
+  font-size: 18px;
+  font-weight: bold;
+  color: #1f2d3d;
+}
+.head-sub {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #8492a6;
+}
+.head-offline {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #d19a00;
+}
+.foot {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: row;
+  background-color: #ffffff;
+  border-radius: 12px;
+  padding: 12px 0;
+}
+.foot-item {
+  flex: 1;
+  align-items: center;
+}
+.foot-num {
+  font-size: 17px;
+  font-weight: bold;
+  color: #2b5876;
+}
+.foot-label {
+  margin-top: 2px;
+  font-size: 11px;
+  color: #8492a6;
+}
+.btn {
+  margin-top: 12px;
+  background-color: #2b5876;
+  color: #ffffff;
+  border-radius: 10px;
+  font-size: 15px;
+}
+</style>

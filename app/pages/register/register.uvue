@@ -1,0 +1,186 @@
+<template>
+  <scroll-view class="page" scroll-y="true">
+    <view class="head">
+      <text class="title">注册账号</text>
+      <text class="sub">实名信息仅用于出行备案与救援，由管理员在管理端查看</text>
+    </view>
+
+    <view class="form">
+      <view class="field">
+        <text class="label">账号昵称 *</text>
+        <input class="input" v-model="nickname" placeholder="显示用昵称，如：小张"  />
+      </view>
+      <view class="field">
+        <text class="label">手机号 *</text>
+        <input class="input" v-model="phone" type="tel" maxlength="11" placeholder="11 位手机号" @input="onPhoneInput" />
+      </view>
+      <view class="field">
+        <text class="label">实名 *</text>
+        <input class="input" v-model="realName" placeholder="与身份证一致的姓名"  />
+      </view>
+      <view class="field">
+        <text class="label">身份证号 *</text>
+        <input class="input" v-model="idCard" maxlength="18" placeholder="18 位身份证号"  />
+      </view>
+      <view class="field">
+        <text class="label">登录密码 *</text>
+        <input class="input" v-model="password" password placeholder="至少 8 位，用于下次登录"  />
+      </view>
+
+      <!-- 用 view 承载点击：真机上 <button>/<text> 的 @click 在该页不触发，view 的 @click 正常 -->
+      <view class="btn" @click="doRegister">
+        <text class="btn-text">{{ loading ? '提交中…' : '注册' }}</text>
+      </view>
+      <view class="switch-row" @click="toLogin">
+        <text class="switch-text">已有账号？返回登录</text>
+      </view>
+    </view>
+  </scroll-view>
+</template>
+
+<script lang="uts">
+import { register, persistLogin } from '@/api/auth.uts'
+import { refreshUser } from '@/store/user.uts'
+import type { TokenResponse } from '@/api/types.uts'
+
+export default {
+  data() {
+    return {
+      nickname: '',
+      phone: '',
+      realName: '',
+      idCard: '',
+      password: '',
+      loading: false
+    }
+  },
+  methods: {
+	checkIdCard(idCard: string): boolean {
+	    // 18位正则：前17位数字，最后一位数字或X
+	    const reg18 = /^[1-9]\d{5}(18|19|20)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])\d{3}[\dX]$/
+	    // 15位老身份证正则
+	    const reg15 = /^[1-9]\d{5}\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])\d{3}$/
+	
+	    if (reg18.test(idCard)) {
+	        // 18位，再做校验码校验
+	        const weight: number[] = [7,9,10,5,8,4,2,1,6,3,7,9,10,5,8,4,2]
+	        const checkCode: string[] = ['1','0','X','9','8','7','6','5','4','3','2']
+	        let sum = 0
+	        for(let i = 0; i < 17; i++){
+	            sum = sum + parseInt(idCard.charAt(i)) * weight[i]
+	        }
+	        const mod = sum % 11
+	        return checkCode[mod] == idCard.charAt(17)
+	    } else if (reg15.test(idCard)) {
+	        // 15位老身份证，正则通过即合法
+	        return true
+	    }
+	    return false
+	},
+    doRegister() {
+      if (this.loading) {
+        return
+      }
+      const nickname = this.nickname.trim()
+      const phone = this.normalizeDigits(this.phone)
+      const realName = this.realName.trim()
+      const idCard = this.idCard.trim().toUpperCase()
+
+      if (nickname.length == 0) {
+        uni.showToast({ title: '请填写账号昵称', icon: 'none' })
+        return
+      }
+      if (phone.length != 11 || phone.charAt(0) != '1') {
+        uni.showToast({ title: '手机号需为 11 位数字，当前识别到 ' + phone.length + ' 位', icon: 'none' })
+        return
+      }
+      if (realName.length == 0) {
+        uni.showToast({ title: '请填写实名', icon: 'none' })
+        return
+      }
+      if (!this.checkIdCard(idCard)) {
+        uni.showToast({ title: '请填写正确的身份证号', icon: 'none' })
+        return
+      }
+      if (this.password.length < 8) {
+        uni.showToast({ title: '密码至少 8 位', icon: 'none' })
+        return
+      }
+
+      this.loading = true
+      const body: UTSJSONObject = {
+        nickname: nickname,
+        phone: phone,
+        realName: realName,
+        idCard: idCard,
+        password: this.password
+      }
+      register(body).then((res) => {
+        this.loading = false
+        if (!res.ok || res.data == null) {
+          uni.showToast({ title: res.message ?? '注册失败', icon: 'none' })
+          return
+        }
+        const t: TokenResponse = res.data!
+        persistLogin(t, t.username)
+        refreshUser(t.userId, t.username, t.role)
+        uni.showModal({
+          title: '注册成功',
+          content: '系统分配的账号 ID：' + t.username + '\n请牢记，下次登录可用它，也可在「我的」中查看。',
+          showCancel: false,
+          success: () => {
+            uni.reLaunch({ url: '/pages/index/index' })
+          }
+        })
+      }, (err: any) => {
+        this.loading = false
+        uni.showToast({ title: '网络异常，请稍后重试', icon: 'none' })
+      })
+    },
+    // 方案B：输入即过滤。非数字（含空格、横线、+86）与全角数字在键入瞬间就被清掉，
+    // 最多保留 11 位，用户不可能把非法字符留在框里。
+    onPhoneInput(e: UniInputEvent) {
+      const clean = this.normalizeDigits(e.detail.value).substring(0, 11)
+      if (clean !== this.phone) {
+        this.phone = clean
+      }
+    },
+    // 把输入内容规范成纯数字：去掉空格/横线/不可见字符，全角数字转半角
+    normalizeDigits(v: string): string {
+      const full: string = '０１２３４５６７８９'
+      const half: string = '0123456789'
+      let out: string = ''
+      for (let i = 0; i < v.length; i++) {
+        const c = v.charAt(i)
+        if (c >= '0' && c <= '9') {
+          out += c
+        } else {
+          const idx = full.indexOf(c)
+          if (idx >= 0 && idx < 10) {
+            out += half.charAt(idx)
+          }
+        }
+      }
+      return out
+    },
+    toLogin() {
+      uni.navigateBack()
+    }
+  }
+}
+</script>
+
+<style>
+.page { padding: 32px 20px; background-color: #f5f7fa; height: 100%; }
+.head { margin-bottom: 24px; }
+.title { font-size: 26px; font-weight: bold; color: #1f2d3d; }
+.sub { margin-top: 8px; font-size: 12px; color: #8492a6; }
+.form { margin-bottom: 20px; }
+.field { margin-bottom: 14px; }
+.label { font-size: 13px; color: #606266; margin-bottom: 6px; }
+.input { background-color: #ffffff; border-radius: 10px; padding: 12px; font-size: 15px; color: #1f2d3d; }
+.btn { margin-top: 22px; height: 48px; background-color: #2b5876; border-radius: 10px; align-items: center; justify-content: center; }
+.btn-text { color: #ffffff; font-size: 16px; }
+.switch-row { margin-top: 16px; height: 36px; align-items: center; justify-content: center; }
+.switch-text { font-size: 13px; color: #2b5876; }
+</style>

@@ -1,0 +1,52 @@
+<template>
+  <view class="badge" :class="tone">
+    <text class="badge-text">{{ typeText }} · {{ levelText }}</text>
+  </view>
+</template>
+
+<script lang="uts">
+// 风险点徽标：类型 + 等级，等级决定颜色深浅
+export default {
+  props: {
+    type: {
+      type: String,
+      default: 'OTHER'
+    },
+    level: {
+      type: String,
+      default: 'LOW'
+    }
+  },
+  computed: {
+    tone(): string {
+      if (this.level === 'HIGH') return 'high'
+      if (this.level === 'MEDIUM') return 'mid'
+      return 'low'
+    },
+    typeText(): string {
+      const t = this.type
+      if (t === 'ROCKFALL') return '落石'
+      if (t === 'LANDSLIDE') return '滑坡'
+      if (t === 'FLASH_FLOOD') return '山洪'
+      if (t === 'STEEP') return '陡坡'
+      if (t === 'ANIMAL') return '野兽'
+      if (t === 'LOST_SIGNAL') return '无信号'
+      return '其他'
+    },
+    levelText(): string {
+      if (this.level === 'HIGH') return '高风险'
+      if (this.level === 'MEDIUM') return '中风险'
+      return '低风险'
+    }
+  }
+}
+</script>
+
+<style>
+.badge { padding: 3px 8px; border-radius: 6px; background-color: #eef2f6; }
+.badge.high { background-color: #fdecec; }
+.badge.mid { background-color: #fdf6e3; }
+.badge-text { font-size: 11px; color: #606266; }
+.badge.high .badge-text { color: #c45656; }
+.badge.mid .badge-text { color: #a87900; }
+</style>

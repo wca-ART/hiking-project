@@ -1,0 +1,131 @@
+// trail-core 统一出口：定位采集 + 缓冲上传 + 离线围栏 + 离线队列
+// D 负责这个模块；页面侧只 import 这里的 API。
+import { TrailRecorder } from './buffer.uts'
+import { distanceMeters, distanceToPlan, outsideGeofence } from './geofence.uts'
+import type { TrailPoint, TrackPoint } from './types.uts'
+
+// 坐标系转换对外出口（页面/组件统一从本模块引用，避免直接 import 模块内部文件）
+export { outOfChina, wgs84ToGcj02, gcj02ToWgs84, convertLine } from './coord.uts'
+
+export type RecorderOptions = {
+  batchSize: number
+  batchMs: number
+  intervalMs: number
+  /** 采点最小间隔：频繁档 60s，省电档 300s */
+  minGapMs: number
+  onUploaded?: (count: number) => void
+  onGeofenceExit?: (lng: number, lat: number) => void
+}
+
+export type PointSender = (filingId: number, points: TrackPoint[]) => Promise<boolean>
+
+// 一次完整记录会话：开始/停止/当前状态
+export class TrailSession {
+  private recorder: TrailRecorder
+  private plan: TrailPoint[] = []
+  private timerId: number = 0
+  private options: RecorderOptions
+  private lng: number = 0
+  private lat: number = 0
+
+  constructor(options: RecorderOptions, sender: PointSender) {
+    this.options = options
+    this.recorder = new TrailRecorder(
+      {
+        batchSize: options.batchSize,
+        batchMs: options.batchMs,
+        intervalMs: options.intervalMs,
+        minGapMs: options.minGapMs
+      },
+      sender
+    )
+  }
+
+  start(filingId: number, plan: TrailPoint[]): void {
+    this.plan = plan
+    this.recorder.start(filingId)
+    this.startLocation()
+    this.startTimer()
+  }
+
+  stop(): void {
+    this.stopLocation()
+    this.stopTimer()
+    this.recorder.stop()
+  }
+
+  get buffered(): number {
+    return this.recorder.bufferedCount
+  }
+
+  get lastLng(): number {
+    return this.lng
+  }
+
+  get lastLat(): number {
+    return this.lat
+  }
+
+  // 立即上传一次（用户手动同步 / 退到后台前）
+  flushNow(): Promise<number> {
+    return this.recorder.flush()
+  }
+
+  private startLocation(): void {
+    // 保活定位属于 keepalive-location 模块；这里只用 uni 的持续定位做兜底
+    // 显式要「系统定位 + WGS-84」：
+    //   系统定位只有 WGS-84（GPS 原始值），腾讯定位只有 GCJ-02。
+    //   不写清楚的话拿到哪种坐标无从判断，上传后会整体偏移 300–500m。
+    // 入库、围栏判定、偏离计算一律 WGS-84（docs/contracts/coordinate.md）。
+    uni.startLocationUpdate({
+      provider: 'system',
+      type: 'wgs84',
+      success: (_) => {},
+      fail: (_) => {}
+    })
+    uni.onLocationChange((res) => {
+      this.lng = res.longitude
+      this.lat = res.latitude
+      const acc: number = res.accuracy == null ? 999 : res.accuracy
+      this.recorder.add(res.longitude, res.latitude, acc, res.altitude == null ? 0 : res.altitude)
+      if (this.plan.length >= 2 && outsideGeofence(res.longitude, res.latitude, this.plan, 300)) {
+        if (this.options.onGeofenceExit != null) {
+          this.options.onGeofenceExit(res.longitude, res.latitude)
+        }
+      }
+    })
+  }
+
+  private stopLocation(): void {
+    uni.offLocationChange()
+    uni.stopLocationUpdate({
+      success: (_) => {},
+      fail: (_) => {}
+    })
+  }
+
+  private startTimer(): void {
+    this.stopTimer()
+    // 定时器回调必须是同步函数：async 回调在 Kotlin 侧是 Function0<Promise<Unit>>，类型对不上
+    this.timerId = setInterval(() => {
+      if (this.recorder.needFlush()) {
+        this.recorder.flush().then((n: number) => {
+          if (n > 0 && this.options.onUploaded != null) {
+            this.options.onUploaded!(n)
+          }
+        })
+      }
+    }, this.options.intervalMs)
+  }
+
+  private stopTimer(): void {
+    if (this.timerId != 0) {
+      clearInterval(this.timerId)
+      this.timerId = 0
+    }
+  }
+}
+
+export { distanceMeters, distanceToPlan, outsideGeofence }
+export { OFFLINE_GEOFENCE_RADIUS_M } from './geofence.uts'
+export type { TrailPoint, TrackPoint } from './types.uts'

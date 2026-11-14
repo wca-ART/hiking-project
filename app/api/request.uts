@@ -1,0 +1,147 @@
+// 统一请求封装：注入 token、解 ApiResult、401 清登录态、弱网重试。
+//
+// 关键约束（P0-1）：uni-app x 的 uni.request 把 JSON 解成 UTSJSONObject，
+// `res.data as 自定义type` 运行时会抛 ClassCastException。所以这里只把 data
+// 当 any 往外传，由 api/types.uts 里的 parseXxx 逐字段构造成业务对象。
+
+import { BASE_URL, MAX_RETRY, RETRY_DELAY_MS } from './env.uts'
+
+const TOKEN_KEY: string = 'hiking.token'
+const REFRESH_KEY: string = 'hiking.refresh'
+
+export function getToken(): string {
+  const t = uni.getStorageSync(TOKEN_KEY)
+  return t == null ? '' : t as string
+}
+
+export function getRefreshToken(): string {
+  const t = uni.getStorageSync(REFRESH_KEY)
+  return t == null ? '' : t as string
+}
+
+export function saveTokens(access: string, refresh: string): void {
+  uni.setStorageSync(TOKEN_KEY, access)
+  uni.setStorageSync(REFRESH_KEY, refresh)
+}
+
+export function clearTokens(): void {
+  uni.removeStorageSync(TOKEN_KEY)
+  uni.removeStorageSync(REFRESH_KEY)
+  uni.removeStorageSync('hiking.user')
+}
+
+// 业务调用统一结果：code 0 表示成功，data 为 UTSJSONObject 或 null
+export type RawResult = {
+  ok: boolean
+  status: number
+  code: number
+  data: any | null
+  message: string | null
+}
+
+function refreshPath(): string {
+  const rt = getRefreshToken()
+  return '/app/auth/refresh?refreshToken=' + encodeURIComponent(rt)
+}
+
+function okResult(data: any | null, status: number): RawResult {
+  return { ok: true, status: status, code: 0, data: data, message: null }
+}
+
+function failResult(message: string, status: number, code: number): RawResult {
+  return { ok: false, status: status, code: code, data: null, message: message }
+}
+
+// 请求一次；不重试
+function once(path: string, method: string, body: any | null): Promise<RawResult | null> {
+  return new Promise<RawResult | null>((resolve) => {
+    uni.request({
+      url: BASE_URL + path,
+      method: method,
+      data: body,
+      timeout: 15000,
+      header: {
+        'Content-Type': 'application/json',
+        'Authorization': getToken().length > 0 ? 'Bearer ' + getToken() : ''
+      },
+      success: (res) => {
+        const status: number = res.statusCode
+        if (status == 401) {
+          resolve(failResult('登录已过期', 401, 40100))
+          return
+        }
+        if (res.data == null) {
+          resolve(okResult(null, status))
+          return
+        }
+        // 只有对象信封 {code,message,data} 才拆；其它（极少）按成功原样返回
+        if (typeof res.data == 'object' && (res.data as UTSJSONObject).getNumber('code') != null) {
+          const o = res.data as UTSJSONObject
+          const code = o.getNumber('code') ?? 0
+          const message = o.getString('message')
+          const data = o.get('data')
+          if (code == 0) {
+            resolve(okResult(data, status))
+          } else {
+            resolve(failResult(message ?? '请求失败', status, code))
+          }
+          return
+        }
+        resolve(okResult(res.data, status))
+      },
+      fail: (_) => {
+        resolve(null)
+      }
+    })
+  })
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise<void>((resolve) => {
+    setTimeout(() => { resolve() }, ms)
+  })
+}
+
+// 带重试的请求：网络层失败才重试，业务错误码不重试
+async function callOnce(path: string, method: string, body: any | null): Promise<RawResult> {
+  for (let i = 0; i <= MAX_RETRY; i++) {
+    const r = await once(path, method, body)
+    if (r != null) {
+      return r
+    }
+    if (i < MAX_RETRY) {
+      await sleep(RETRY_DELAY_MS * (i + 1))
+    }
+  }
+  return failResult('网络不可用，请检查连接', 0, -1)
+}
+
+// 业务请求：401 时用 refreshToken 续一次
+export async function call(path: string, method: string, body: any | null, retried: boolean = false): Promise<RawResult> {
+  const res = await callOnce(path, method, body)
+  if (res.ok) {
+    return res
+  }
+  if (res.code == 40100 && !retried && getRefreshToken().length > 0) {
+    const r = await callOnce(refreshPath(), 'POST', null)
+    if (r.ok && r.data != null) {
+      const d = r.data as UTSJSONObject
+      saveTokens(d.getString('accessToken') ?? '', d.getString('refreshToken') ?? '')
+      return await call(path, method, body, true)
+    }
+    clearTokens()
+  }
+  return res
+}
+
+export function get(path: string): Promise<RawResult> {
+  return call(path, 'GET', null)
+}
+
+export function post(path: string, body: any | null): Promise<RawResult> {
+  return call(path, 'POST', body)
+}
+
+export function put(path: string, body: any | null): Promise<RawResult> {
+  return call(path, 'PUT', body)
+}

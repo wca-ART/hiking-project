@@ -1,0 +1,146 @@
+// 本地草稿箱（需求：未提交审核的报备不进数据库，只留在用户自己的草稿箱）
+//
+// 设计要点：
+// 1. 草稿只存手机本地 storage，绝不调用 createFiling 落库；
+// 2. UTS 约束：JSON.parse 回来的是 UTSJSONObject，取字段只能用 getString/getNumber，
+//    不能 `as 自定义类型`（真机 ClassCastException，项目已踩过）；
+// 3. 自定义路线点串成 "lng,lat;lng,lat" 字符串存，解析方式与 store/customLine.uts 一致。
+
+const KEY: string = 'hiking.drafts'
+
+export type LocalDraft = {
+  id: string
+  routeId: number
+  routeName: string
+  planStartAt: string
+  planEndAt: string
+  interval: number
+  remark: string
+  companions: string
+  /** 自定义路线点串 "lng,lat;lng,lat"，预设路线为空串 */
+  lineStr: string
+  updatedAt: string
+}
+
+/** "lng,lat;lng,lat" → number[][] */
+export function parseLineStr(txt: string): number[][] {
+  const out: number[][] = []
+  if (txt.length == 0) return out
+  const parts = txt.split(';')
+  for (let i = 0; i < parts.length; i++) {
+    const seg = parts[i].split(',')
+    if (seg.length != 2) continue
+    const lng = parseFloat(seg[0])
+    const lat = parseFloat(seg[1])
+    if (isNaN(lng) || isNaN(lat)) continue
+    const p: number[] = [lng, lat]
+    out.push(p)
+  }
+  return out
+}
+
+/** number[][] → "lng,lat;lng,lat" */
+export function lineToStr(line: number[][]): string {
+  const parts: string[] = []
+  for (let i = 0; i < line.length; i++) {
+    parts.push(line[i][0] + ',' + line[i][1])
+  }
+  return parts.join(';')
+}
+
+export function listDrafts(): LocalDraft[] {
+  const out: LocalDraft[] = []
+  const raw = uni.getStorageSync(KEY)
+  if (raw == null) return out
+  const text = raw as string
+  if (text.length == 0) return out
+  if (text.substring(0, 1) != '{') return out
+  const root = JSON.parse(text) as UTSJSONObject
+  const arr = root.getArray<UTSJSONObject>('list')
+  if (arr == null) return out
+  for (let i = 0; i < arr.length; i++) {
+    const o = arr[i]
+    const d: LocalDraft = {
+      id: o.getString('id') ?? '',
+      routeId: o.getNumber('routeId') ?? 0,
+      routeName: o.getString('routeName') ?? '',
+      planStartAt: o.getString('planStartAt') ?? '',
+      planEndAt: o.getString('planEndAt') ?? '',
+      interval: o.getNumber('interval') ?? 30,
+      remark: o.getString('remark') ?? '',
+      companions: o.getString('companions') ?? '',
+      lineStr: o.getString('lineStr') ?? '',
+      updatedAt: o.getString('updatedAt') ?? ''
+    }
+    out.push(d)
+  }
+  return out
+}
+
+function writeAll(list: LocalDraft[]): void {
+  const arr: UTSJSONObject[] = []
+  for (let i = 0; i < list.length; i++) {
+    const d = list[i]
+    arr.push({
+      id: d.id,
+      routeId: d.routeId,
+      routeName: d.routeName,
+      planStartAt: d.planStartAt,
+      planEndAt: d.planEndAt,
+      interval: d.interval,
+      remark: d.remark,
+      companions: d.companions,
+      lineStr: d.lineStr,
+      updatedAt: d.updatedAt
+    })
+  }
+  const root: UTSJSONObject = { list: arr }
+  uni.setStorageSync(KEY, JSON.stringify(root))
+}
+
+/** 按 id 覆盖保存；id 为空时视为新增 */
+export function saveDraft(d: LocalDraft): LocalDraft {
+  const saved: LocalDraft = {
+    id: d.id.length == 0 ? Date.now().toString() : d.id,
+    routeId: d.routeId,
+    routeName: d.routeName,
+    planStartAt: d.planStartAt,
+    planEndAt: d.planEndAt,
+    interval: d.interval,
+    remark: d.remark,
+    companions: d.companions,
+    lineStr: d.lineStr,
+    updatedAt: new Date().toISOString()
+  }
+  const all = listDrafts()
+  const next: LocalDraft[] = []
+  let replaced = false
+  for (let i = 0; i < all.length; i++) {
+    if (all[i].id == saved.id) {
+      next.push(saved)
+      replaced = true
+    } else {
+      next.push(all[i])
+    }
+  }
+  if (!replaced) next.push(saved)
+  writeAll(next)
+  return saved
+}
+
+export function removeDraft(id: string): void {
+  const all = listDrafts()
+  const next: LocalDraft[] = []
+  for (let i = 0; i < all.length; i++) {
+    if (all[i].id != id) next.push(all[i])
+  }
+  writeAll(next)
+}
+
+export function getDraft(id: string): LocalDraft | null {
+  const all = listDrafts()
+  for (let i = 0; i < all.length; i++) {
+    if (all[i].id == id) return all[i]
+  }
+  return null
+}

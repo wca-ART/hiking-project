@@ -1,0 +1,41 @@
+// 全局用户状态（不引 pinia，也不用 reactive：
+// uni-app x 的 reactive() 只吃 UTSJSONObject，把自定义类实例 reactive() 会生成
+// `reactive(load() as UTSJSONObject)`，真机上直接 ClassCastException 崩在类初始化里）
+
+export type UserState = {
+  userId: number
+  username: string
+  role: string
+  loggedIn: boolean
+}
+
+function load(): UserState {
+  const raw = uni.getStorageSync('hiking.user')
+  if (raw == null || (raw as string).length == 0) {
+    return { userId: 0, username: '', role: '', loggedIn: false } as UserState
+  }
+  const o = JSON.parse(raw as string) as UTSJSONObject
+  return {
+    userId: o.getNumber('userId') ?? 0,
+    username: o.getString('username') ?? '',
+    role: o.getString('role') ?? '',
+    loggedIn: true
+  } as UserState
+}
+
+export const userStore: UserState = load()
+
+// 登录页拿到 token 后调用，刷新内存态
+export function refreshUser(userId: number, username: string, role: string): void {
+  userStore.userId = userId
+  userStore.username = username
+  userStore.role = role
+  userStore.loggedIn = true
+}
+
+export function resetUser(): void {
+  userStore.userId = 0
+  userStore.username = ''
+  userStore.role = ''
+  userStore.loggedIn = false
+}

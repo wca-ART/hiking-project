@@ -1,0 +1,302 @@
+<!--
+  我的设置（底部 TabBar 第三项）
+
+  结构遵循《设置功能》表：
+    账号id → 只读展示
+    实名信息管理 → 改实名 / 身份证
+    手机号管理 → 改绑手机号
+    账号管理 → 改密码 / 改用户名 / 账号注销
+    退出登入 → 清 token 回登录页
+
+  后端：GET /app/me 回显（只给掩码），PUT /app/me/{realname|phone|username|password}、POST /app/me/cancel
+-->
+<template>
+  <scroll-view class="page" scroll-y="true">
+    <view class="card">
+      <text class="name">{{ nickname.length > 0 ? nickname : username }}</text>
+      <view class="row">
+        <text class="row-key">账号 ID</text>
+        <text class="row-val">{{ userId }}</text>
+      </view>
+      <view class="row">
+        <text class="row-key">实名</text>
+        <text class="row-val">{{ realName.length > 0 ? realName : '未实名' }}</text>
+      </view>
+      <view class="row">
+        <text class="row-key">手机号</text>
+        <text class="row-val">{{ phoneMasked.length > 0 ? phoneMasked : '未绑定' }}</text>
+      </view>
+      <view class="row">
+        <text class="row-key">身份证</text>
+        <text class="row-val">{{ idCardMasked.length > 0 ? idCardMasked : '未填写' }}</text>
+      </view>
+    </view>
+
+    <text class="group">我的</text>
+    <view class="cell" @click="go('/pages/me/notifications')">
+      <text class="cell-text">通知</text>
+      <text class="badge" v-if="unread > 0">{{ unread }}</text>
+      <text class="arrow">›</text>
+    </view>
+    <view class="cell" @click="go('/pages/me/contacts')">
+      <text class="cell-text">紧急联系人（{{ contactCount }} 人）</text>
+      <text class="arrow">›</text>
+    </view>
+    <view class="cell" @click="go('/pages/warning/list')">
+      <text class="cell-text">安全预警</text>
+      <text class="arrow">›</text>
+    </view>
+    <view class="cell" @click="go('/pages/me/about')">
+      <text class="cell-text">定位与耗电说明</text>
+      <text class="arrow">›</text>
+    </view>
+
+    <text class="group">账号设置</text>
+
+    <view class="cell" @click="toggle('realname')">
+      <text class="cell-text">实名信息管理</text>
+      <text class="arrow">{{ openReal ? '⌄' : '›' }}</text>
+    </view>
+    <view v-if="openReal" class="panel">
+      <text class="label">姓名</text>
+      <input class="input" v-model="inputRealName" placeholder="与证件一致" />
+      <text class="label">身份证号（可选，18 位）</text>
+      <input class="input" v-model="inputIdCard" placeholder="3301xxxxxxxxxxxxxx" />
+      <button class="mini" :disabled="busy" @click="saveRealName">保存实名信息</button>
+    </view>
+
+    <view class="cell" @click="toggle('phone')">
+      <text class="cell-text">手机号管理</text>
+      <text class="arrow">{{ openPhone ? '⌄' : '›' }}</text>
+    </view>
+    <view v-if="openPhone" class="panel">
+      <text class="label">新手机号</text>
+      <input class="input" type="number" v-model="inputPhone" placeholder="11 位手机号" />
+      <button class="mini" :disabled="busy" @click="savePhone">更新手机号</button>
+    </view>
+
+    <view class="cell" @click="toggle('account')">
+      <text class="cell-text">账号管理</text>
+      <text class="arrow">{{ openAccount ? '⌄' : '›' }}</text>
+    </view>
+    <view v-if="openAccount" class="panel">
+      <text class="label">用户名（4–32 位，唯一）</text>
+      <input class="input" v-model="inputUsername" placeholder="新用户名" />
+      <button class="mini" :disabled="busy" @click="saveUsername">修改用户名</button>
+
+      <text class="label">修改密码</text>
+      <input class="input" password v-model="oldPassword" placeholder="当前密码" />
+      <input class="input" password v-model="newPassword" placeholder="新密码（至少 8 位）" />
+      <button class="mini" :disabled="busy" @click="savePassword">修改密码</button>
+
+      <button class="danger" :disabled="busy" @click="doCancel">账号注销</button>
+      <text class="danger-tip">注销后账号立即停用，需联系管理员才能恢复</text>
+    </view>
+
+    <button class="btn" @click="doLogout">退出登录</button>
+  </scroll-view>
+</template>
+
+<script lang="uts">
+import {
+  logout,
+  me,
+  updateRealName,
+  updatePhone,
+  updateUsername,
+  changePassword,
+  cancelAccount
+} from '@/api/auth.uts'
+import { unreadCount } from '@/api/notification.uts'
+import { resetUser } from '@/store/user.uts'
+
+export default {
+  data() {
+    return {
+      // 不要用 userStore.xxx 直接初始化：跨模块取值在生成 Kotlin 里是 Any?，
+      // 会把这两个字段推成 `Any?`，refresh() 里 `this.inputUsername = this.username` 就编不过。
+      // 同理统一显式标 string / number，初值只作占位，onShow 里立刻用 GET /app/me 覆盖。
+      userId: 0,
+      username: '',
+      nickname: '',
+      realName: '',
+      phoneMasked: '',
+      idCardMasked: '',
+      unread: 0,
+      contactCount: 0,
+      openReal: false,
+      openPhone: false,
+      openAccount: false,
+      inputRealName: '',
+      inputIdCard: '',
+      inputPhone: '',
+      inputUsername: '',
+      oldPassword: '',
+      newPassword: '',
+      busy: false
+    }
+  },
+  onShow() {
+    this.refresh()
+  },
+  methods: {
+    refresh() {
+      me().then((res) => {
+        if (!res.ok || res.data == null) return
+        const d = res.data!
+        // 不用 `?? this.xxx` 兜底：UTS 在箭头函数里 this 的类型会退化成 Any?，
+        // 生成 Kotlin 报 `Assignment type mismatch: actual type is 'Any?', but 'String' was expected`
+        this.userId = d.getNumber('userId') ?? 0
+        this.username = d.getString('username') ?? ''
+        this.nickname = d.getString('nickname') ?? ''
+        this.realName = d.getString('realName') ?? ''
+        this.phoneMasked = d.getString('phoneMasked') ?? ''
+        this.idCardMasked = d.getString('idCardMasked') ?? ''
+        this.inputRealName = this.realName
+        this.inputUsername = this.username
+        const arr = d.getArray<UTSJSONObject>('contacts')
+        this.contactCount = arr == null ? 0 : arr.length
+      })
+      unreadCount().then((n) => {
+        this.unread = n
+      })
+    },
+    toggle(which: string) {
+      if (which == 'realname') this.openReal = !this.openReal
+      if (which == 'phone') this.openPhone = !this.openPhone
+      if (which == 'account') this.openAccount = !this.openAccount
+    },
+    go(url: string) {
+      uni.navigateTo({ url: url })
+    },
+    tip(msg: string) {
+      uni.showToast({ title: msg, icon: 'none' })
+    },
+    saveRealName() {
+      if (this.inputRealName.length < 2) {
+        this.tip('请填真实姓名')
+        return
+      }
+      this.busy = true
+      updateRealName(this.inputRealName, this.inputIdCard).then((r) => {
+        this.busy = false
+        if (!r.ok) {
+          this.tip(r.message ?? '保存失败')
+          return
+        }
+        this.tip('实名信息已更新')
+        this.openReal = false
+        this.inputIdCard = ''
+        this.refresh()
+      })
+    },
+    savePhone() {
+      if (this.inputPhone.length != 11) {
+        this.tip('请输入 11 位手机号')
+        return
+      }
+      this.busy = true
+      updatePhone(this.inputPhone).then((r) => {
+        this.busy = false
+        if (!r.ok) {
+          this.tip(r.message ?? '更新失败')
+          return
+        }
+        this.tip('手机号已更新')
+        this.openPhone = false
+        this.inputPhone = ''
+        this.refresh()
+      })
+    },
+    saveUsername() {
+      if (this.inputUsername.length < 4) {
+        this.tip('用户名至少 4 位')
+        return
+      }
+      this.busy = true
+      updateUsername(this.inputUsername).then((r) => {
+        this.busy = false
+        if (!r.ok) {
+          this.tip(r.message ?? '修改失败')
+          return
+        }
+        this.tip('用户名已修改')
+        this.openAccount = false
+        this.refresh()
+      })
+    },
+    savePassword() {
+      if (this.oldPassword.length == 0 || this.newPassword.length < 8) {
+        this.tip('新密码至少 8 位')
+        return
+      }
+      this.busy = true
+      changePassword(this.oldPassword, this.newPassword).then((r) => {
+        this.busy = false
+        if (!r.ok) {
+          this.tip(r.message ?? '修改失败')
+          return
+        }
+        this.oldPassword = ''
+        this.newPassword = ''
+        uni.showToast({ title: '密码已修改，请重新登录', icon: 'none' })
+        logout()
+        resetUser()
+        uni.reLaunch({ url: '/pages/login/login' })
+      })
+    },
+    doCancel() {
+      uni.showModal({
+        title: '账号注销',
+        content: '注销后立即停用，报备记录仍保留给管理员查看。确定注销？',
+        success: (r) => {
+          if (!r.confirm) return
+          this.busy = true
+          cancelAccount().then((res) => {
+            this.busy = false
+            if (!res.ok) {
+              this.tip(res.message ?? '注销失败')
+              return
+            }
+            logout()
+            resetUser()
+            uni.reLaunch({ url: '/pages/login/login' })
+          })
+        }
+      })
+    },
+    doLogout() {
+      uni.showModal({
+        content: '退出后需要重新登录，确定吗？',
+        success: (r) => {
+          if (!r.confirm) return
+          logout()
+          resetUser()
+          uni.reLaunch({ url: '/pages/login/login' })
+        }
+      })
+    }
+  }
+}
+</script>
+
+<style>
+.page { padding: 16px; background-color: #f5f7fa; height: 100%; }
+.card { background-color: #ffffff; border-radius: 12px; padding: 18px; margin-bottom: 14px; }
+.name { font-size: 19px; font-weight: bold; color: #1f2d3d; margin-bottom: 10px; }
+.row { display: flex; flex-direction: row; justify-content: space-between; padding: 7px 0; border-bottom-width: 1px; border-bottom-style: solid; border-bottom-color: #f2f4f7; }
+.row-key { font-size: 13px; color: #8492a6; }
+.row-val { font-size: 13px; color: #1f2d3d; }
+.group { font-size: 12px; color: #8492a6; margin: 6px 0 8px 4px; }
+.cell { display: flex; flex-direction: row; justify-content: space-between; align-items: center; background-color: #ffffff; border-radius: 12px; padding: 16px; margin-bottom: 10px; }
+.cell-text { font-size: 15px; color: #1f2d3d; }
+.arrow { font-size: 18px; color: #c0c4cc; }
+.badge { min-width: 18px; margin-right: 8px; padding: 0 6px; border-radius: 9px; background-color: #c45656; color: #ffffff; font-size: 11px; text-align: center; }
+.panel { background-color: #ffffff; border-radius: 12px; padding: 14px; margin-top: -6px; margin-bottom: 10px; }
+.label { font-size: 12px; color: #606266; margin-top: 10px; margin-bottom: 6px; }
+.input { background-color: #f5f7fa; border-radius: 8px; padding: 11px; font-size: 14px; color: #1f2d3d; margin-bottom: 8px; }
+.mini { background-color: #2b5876; color: #ffffff; border-radius: 8px; font-size: 14px; margin-top: 6px; }
+.danger { background-color: #fdecec; color: #c45656; border-radius: 8px; font-size: 14px; margin-top: 18px; }
+.danger-tip { margin-top: 6px; font-size: 11px; color: #a0a6b0; }
+.btn { margin-top: 20px; background-color: #eef2f6; color: #c45656; border-radius: 10px; font-size: 15px; }
+</style>

@@ -1,0 +1,115 @@
+// 报备：创建 / 列表 / 详情 / 提交 / 打卡 / 取消 / 完成 / 同行人 / 轨迹
+//
+// 编译约束：UTS 的 `Promise.then` 块体回调会被推成 Unit，统一改成 async/await。
+import { get, post, put } from './request.uts'
+import type { RawResult } from './request.uts'
+import {
+  parseFiling, parsePlayback,
+  FilingResult, FilingListResult, JsonResult, PlaybackResult, FilingVO, TrackPointPayload
+} from './types.uts'
+
+function toFilingResult(r: RawResult): FilingResult {
+  if (!r.ok || r.data == null) {
+    return { ok: false, data: null, message: r.message } as FilingResult
+  }
+  return { ok: true, data: parseFiling(r.data as UTSJSONObject), message: null } as FilingResult
+}
+
+function toJsonResult(r: RawResult): JsonResult {
+  const data = r.ok && r.data != null ? (r.data as UTSJSONObject) : null
+  return { ok: r.ok, data: data, message: r.message } as JsonResult
+}
+
+export async function createFiling(body: UTSJSONObject): Promise<FilingResult> {
+  return toFilingResult(await post('/app/filings', body))
+}
+
+export async function listFilings(page: number, size: number): Promise<FilingListResult> {
+  const r = await get('/app/filings?page=' + page + '&size=' + size)
+  if (!r.ok || r.data == null) {
+    return { ok: false, total: 0, list: [] as FilingVO[], message: r.message } as FilingListResult
+  }
+  const o = r.data as UTSJSONObject
+  const arr = o.getArray<UTSJSONObject>('list')
+  const list: FilingVO[] = []
+  if (arr != null) {
+    for (let i = 0; i < arr.length; i++) {
+      list.push(parseFiling(arr[i]))
+    }
+  }
+  return { ok: true, total: o.getNumber('total') ?? 0, list: list, message: null } as FilingListResult
+}
+
+export async function filingDetail(id: number): Promise<FilingResult> {
+  return toFilingResult(await get('/app/filings/' + id))
+}
+
+export async function submitFiling(id: number): Promise<FilingResult> {
+  return toFilingResult(await post('/app/filings/' + id + '/submit', {}))
+}
+
+export async function cancelFiling(id: number): Promise<FilingResult> {
+  return toFilingResult(await post('/app/filings/' + id + '/cancel', {}))
+}
+
+/** 结束行程：ONGOING -> DONE（R9 原本缺失的状态出口） */
+export async function finishFiling(id: number): Promise<FilingResult> {
+  return toFilingResult(await post('/app/filings/' + id + '/finish', {}))
+}
+
+export async function cloneFiling(id: number): Promise<FilingResult> {
+  return toFilingResult(await post('/app/filings/' + id + '/clone', {}))
+}
+
+/** 修改草稿/待确认/已备案/行中的备注等（R15） */
+export async function updateFiling(id: number, body: UTSJSONObject): Promise<FilingResult> {
+  return toFilingResult(await put('/app/filings/' + id, body))
+}
+
+/** 打卡可带定位（R13：打卡点落坐标） */
+export async function checkIn(id: number, lng: number, lat: number, accuracy: number): Promise<JsonResult> {
+  const body: UTSJSONObject = { lng: lng, lat: lat, accuracy: accuracy }
+  return toJsonResult(await post('/app/filings/' + id + '/checkin', body))
+}
+
+/** 无定位权限时也能打卡（后端只更新下次打卡时间） */
+export async function checkInOnly(id: number): Promise<JsonResult> {
+  return toJsonResult(await post('/app/filings/' + id + '/checkin', {}))
+}
+
+export async function confirmCompanion(id: number, accept: boolean): Promise<JsonResult> {
+  const body: UTSJSONObject = { accept: accept }
+  const r = await post('/app/filings/' + id + '/companions/confirm', body)
+  return { ok: r.ok, data: null, message: r.message } as JsonResult
+}
+
+export async function listInvitations(): Promise<FilingListResult> {
+  const r = await get('/app/filings/invitations')
+  if (!r.ok || r.data == null) {
+    return { ok: false, total: 0, list: [] as FilingVO[], message: r.message } as FilingListResult
+  }
+  const arr = r.data as UTSArray<UTSJSONObject>
+  const list: FilingVO[] = []
+  for (let i = 0; i < arr.length; i++) {
+    list.push(parseFiling(arr[i]))
+  }
+  return { ok: true, total: list.length, list: list, message: null } as FilingListResult
+}
+
+// 轨迹批量上报：后端按 clientPointId 幂等去重
+export async function uploadTrackPoints(filingId: number, points: TrackPointPayload[]): Promise<JsonResult> {
+  const body: UTSJSONObject = {
+    filingId: filingId,
+    points: points
+  }
+  return toJsonResult(await post('/app/tracks/points', body))
+}
+
+/** R18：App 侧轨迹回放 */
+export async function playback(filingId: number): Promise<PlaybackResult> {
+  const r = await get('/app/tracks/' + filingId + '/playback')
+  if (!r.ok || r.data == null) {
+    return { ok: false, data: null, message: r.message } as PlaybackResult
+  }
+  return { ok: true, data: parsePlayback(r.data as UTSJSONObject), message: null } as PlaybackResult
+}

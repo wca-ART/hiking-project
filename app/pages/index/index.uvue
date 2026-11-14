@@ -1,0 +1,113 @@
+<template>
+  <scroll-view class="page" scroll-y="true">
+    <view class="hero">
+      <text class="hero-title">今天要去哪儿？</text>
+      <text class="hero-sub">出发前先报备，山里有人知道你去了哪</text>
+    </view>
+
+    <view class="draw" @click="goCustom">
+      <view class="draw-main">
+        <text class="draw-title">自定义路线报备</text>
+        <text class="draw-sub">在地图上点一点，自己画一条线</text>
+      </view>
+      <text class="draw-arrow">›</text>
+    </view>
+
+    <view class="section">
+      <text class="section-title">预设路线</text>
+      <text v-if="offline" class="offline">离线模式：显示上次同步的路线</text>
+      <view v-for="r in routes" :key="r.id" class="card" @click="openRoute(r)">
+        <view class="card-main">
+          <text class="card-title">{{ r.name }}</text>
+          <text class="card-sub">{{ difficultyText(r.difficulty) }} · {{ km(r.distanceM ?? 0) }}</text>
+        </view>
+        <text class="arrow">›</text>
+      </view>
+      <view v-if="routes.length === 0" class="empty">
+        <text class="empty-text">还没有可选路线，去管理端先录一条</text>
+      </view>
+    </view>
+
+  </scroll-view>
+</template>
+
+<script lang="uts">
+import { listRoutes } from '@/api/route.uts'
+import { getToken } from '@/api/request.uts'
+import { loadRoutes, saveRoutes } from '@/store/offline.uts'
+import type { RouteVO } from '@/api/types.uts'
+
+export default {
+  data() {
+    return {
+      routes: [] as RouteVO[],
+      offline: false
+    }
+  },
+  onShow() {
+    if (getToken().length === 0) {
+      uni.reLaunch({ url: '/pages/login/login' })
+      return
+    }
+    this.load()
+  },
+  methods: {
+    load() {
+      listRoutes().then((res) => {
+        if (res.ok) {
+          this.routes = res.list
+          this.offline = false
+          // 有网就把列表落一份，山里没信号也能看到该走哪条线
+          saveRoutes(res.list)
+        } else {
+          const cached = loadRoutes()
+          if (cached.length > 0) {
+            this.routes = cached
+            this.offline = true
+          } else {
+            uni.showToast({ title: res.message ?? '加载失败', icon: 'none' })
+          }
+        }
+      })
+    },
+    openRoute(r: RouteVO) {
+      uni.navigateTo({ url: '/pages/route/detail?id=' + r.id })
+    },
+    difficultyText(d: string): string {
+      if (d === 'EASY') return '轻松'
+      if (d === 'MEDIUM') return '中等'
+      if (d === 'HARD') return '困难'
+      if (d === 'EXTREME') return '极难'
+      return d
+    },
+    km(m: number): string {
+      if (m <= 0) return '—'
+      return (m / 1000).toFixed(2) + ' km'
+    },
+    goCustom() {
+      uni.navigateTo({ url: '/pages/route/custom' })
+    }
+  }
+}
+</script>
+
+<style>
+.page { padding: 16px; background-color: #f5f7fa; height: 100%; }
+.hero { padding: 24px 16px 28px; }
+.hero-title { font-size: 24px; font-weight: bold; color: #1f2d3d; }
+.hero-sub { margin-top: 8px; font-size: 13px; color: #8492a6; }
+.section-title { font-size: 14px; color: #606266; margin-bottom: 10px; }
+.offline { font-size: 12px; color: #d19a00; margin-bottom: 8px; }
+.card { display: flex; flex-direction: row; align-items: center; padding: 14px; margin-bottom: 10px; background-color: #ffffff; border-radius: 12px; }
+.card-main { flex: 1; }
+.card-title { font-size: 16px; color: #1f2d3d; }
+.card-sub { margin-top: 6px; font-size: 12px; color: #8492a6; }
+.arrow { font-size: 20px; color: #c0c4cc; }
+.empty { padding: 40px 0; align-items: center; }
+.empty-text { font-size: 13px; color: #a0a6b0; }
+.draw { display: flex; flex-direction: row; align-items: center; background-color: #2b5876; border-radius: 12px; padding: 16px; margin-bottom: 20px; }
+.draw-main { flex: 1; }
+.draw-title { font-size: 16px; font-weight: bold; color: #ffffff; }
+.draw-sub { margin-top: 6px; font-size: 12px; color: #d6e2ec; }
+.draw-arrow { font-size: 22px; color: #ffffff; }
+</style>

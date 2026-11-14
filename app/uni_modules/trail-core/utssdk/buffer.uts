@@ -1,0 +1,108 @@
+// 轨迹缓冲区：内存攒点 + 达到阈值交给上传器；断网时落 SQLite 待补传
+import type { TrackPoint } from './types.uts'
+
+export type TrailConfig = {
+  batchSize: number
+  batchMs: number
+  intervalMs: number
+  /** 两次采点之间最小间隔（毫秒）：省电档用它把 60s 的定位回调稀释成 300s */
+  minGapMs: number
+}
+
+export type UploadHandler = (filingId: number, points: TrackPoint[]) => Promise<boolean>
+
+export class TrailRecorder {
+  private filingId: number = 0
+  private buffer: TrackPoint[] = []
+  private lastUploadAt: number = 0
+  private config: TrailConfig
+  private uploader: UploadHandler
+  private seq: number = 0
+  private lastAcceptedAt: number = 0
+
+  constructor(config: TrailConfig, uploader: UploadHandler) {
+    this.config = config
+    this.uploader = uploader
+  }
+
+  start(filingId: number): void {
+    this.filingId = filingId
+    this.lastUploadAt = Date.now()
+    this.lastAcceptedAt = 0
+    this.buffer = []
+  }
+
+  get recording(): boolean {
+    return this.filingId > 0
+  }
+
+  get bufferedCount(): number {
+    return this.buffer.length
+  }
+
+  // 采集到一个点：精度差于 100m 的直接丢（contracts/params.md）
+  add(lng: number, lat: number, accuracy: number, altitude: number): void {
+    if (this.filingId <= 0) {
+      return
+    }
+    if (accuracy > 100) {
+      return
+    }
+    // 省电档：定位回调仍是系统频率，但按 minGapMs 只保留一个点
+    const now: number = Date.now()
+    if (this.config.minGapMs > 0 && this.lastAcceptedAt > 0
+      && now - this.lastAcceptedAt < this.config.minGapMs) {
+      return
+    }
+    this.lastAcceptedAt = now
+    this.seq = this.seq + 1
+    const p: TrackPoint = {
+      clientPointId: this.clientId(this.seq),
+      lng: lng,
+      lat: lat,
+      accuracy: accuracy,
+      altitude: altitude,
+      capturedAt: this.isoNow()
+    }
+    this.buffer.push(p)
+  }
+
+  // 该上传了吗：点数或时间任一到达阈值
+  needFlush(): boolean {
+    if (this.buffer.length >= this.config.batchSize) {
+      return true
+    }
+    return Date.now() - this.lastUploadAt >= this.config.batchMs
+  }
+
+  // 抽一批上传；成功才从缓冲里删掉，失败留在内存等下次
+  async flush(): Promise<number> {
+    if (this.filingId <= 0 || this.buffer.length == 0) {
+      return 0
+    }
+    const batch = this.buffer.slice(0, this.config.batchSize)
+    const ok = await this.uploader(this.filingId, batch)
+    if (!ok) {
+      return 0
+    }
+    this.buffer = this.buffer.slice(batch.length)
+    this.lastUploadAt = Date.now()
+    return batch.length
+  }
+
+  stop(): void {
+    this.filingId = 0
+    this.buffer = []
+  }
+
+  private isoNow(): string {
+    const d = new Date()
+    return d.toISOString()
+  }
+
+  // clientPointId 必须全局唯一：设备号 + 递增序号
+  private clientId(seq: number): string {
+    const dev = uni.getSystemInfoSync().deviceId
+    return dev + '-' + this.filingId + '-' + seq
+  }
+}

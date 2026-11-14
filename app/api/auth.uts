@@ -1,0 +1,86 @@
+// 登录 / 注册 / 个人信息
+//
+// 注意（编译约束）：UTS 里 `Promise.then` 的回调若用花括号块体，Kotlin 侧会把返回类型
+// 推成 Unit（报 "expected UTSPromise<JsonResult>, actual UTSPromise<Unit>"），
+// 所以这里统一写成 async 函数 + await，返回类型显式标注。
+import { get, post, put, saveTokens, clearTokens } from './request.uts'
+import { parseToken, TokenResponse, TokenResult, JsonResult } from './types.uts'
+
+export async function login(username: string, password: string): Promise<TokenResult> {
+  const body: UTSJSONObject = { username: username, password: password }
+  const r = await post('/app/auth/login', body)
+  if (!r.ok || r.data == null) {
+    return { ok: false, data: null, message: r.message } as TokenResult
+  }
+  return { ok: true, data: parseToken(r.data as UTSJSONObject), message: null } as TokenResult
+}
+
+export async function register(body: UTSJSONObject): Promise<TokenResult> {
+  const r = await post('/app/auth/register', body)
+  if (!r.ok || r.data == null) {
+    return { ok: false, data: null, message: r.message } as TokenResult
+  }
+  return { ok: true, data: parseToken(r.data as UTSJSONObject), message: null } as TokenResult
+}
+
+export async function me(): Promise<JsonResult> {
+  const r = await get('/app/me')
+  const data = r.ok && r.data != null ? (r.data as UTSJSONObject) : null
+  return { ok: r.ok, data: data, message: r.message } as JsonResult
+}
+
+/** 修改隐私范围 / 昵称 / 紧急联系人（R2：支持多个联系人） */
+export async function updateProfile(body: UTSJSONObject): Promise<JsonResult> {
+  const r = await put('/app/me', body)
+  return { ok: r.ok, data: null, message: r.message } as JsonResult
+}
+
+// 登录成功后把 token 与用户名落本地
+export function persistLogin(t: TokenResponse, username: string): void {
+  saveTokens(t.accessToken, t.refreshToken)
+  const u: UTSJSONObject = {
+    userId: t.userId,
+    username: username,
+    role: t.role
+  }
+  uni.setStorageSync('hiking.user', JSON.stringify(u))
+}
+
+export function logout(): void {
+  clearTokens()
+}
+// ===================== 设置页：我的账号（后端 /app/me/*） =====================
+
+/** 改实名（可选带身份证，身份证由后端加密存储，回显只给掩码） */
+export async function updateRealName(realName: string, idCard: string): Promise<JsonResult> {
+  const body: UTSJSONObject = { realName: realName, idCard: idCard }
+  const r = await put('/app/me/realname', body)
+  return { ok: r.ok, data: null, message: r.message } as JsonResult
+}
+
+/** 改绑手机号 */
+export async function updatePhone(phone: string): Promise<JsonResult> {
+  const body: UTSJSONObject = { phone: phone }
+  const r = await put('/app/me/phone', body)
+  return { ok: r.ok, data: null, message: r.message } as JsonResult
+}
+
+/** 改用户名（4-32 位，唯一） */
+export async function updateUsername(username: string): Promise<JsonResult> {
+  const body: UTSJSONObject = { username: username }
+  const r = await put('/app/me/username', body)
+  return { ok: r.ok, data: null, message: r.message } as JsonResult
+}
+
+/** 改密码 */
+export async function changePassword(oldPassword: string, newPassword: string): Promise<JsonResult> {
+  const body: UTSJSONObject = { oldPassword: oldPassword, newPassword: newPassword }
+  const r = await put('/app/me/password', body)
+  return { ok: r.ok, data: null, message: r.message } as JsonResult
+}
+
+/** 账号注销（软删：enabled=false，之后登录会被拒） */
+export async function cancelAccount(): Promise<JsonResult> {
+  const r = await post('/app/me/cancel', {} as UTSJSONObject)
+  return { ok: r.ok, data: null, message: r.message } as JsonResult
+}

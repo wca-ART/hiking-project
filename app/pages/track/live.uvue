@@ -1,0 +1,286 @@
+<template>
+  <view class="page">
+    <view class="card">
+      <view class="row">
+        <text class="big">{{ recording ? '记录中' : '未开始' }}</text>
+        <text class="count">已缓冲 {{ buffered }} 个点</text>
+      </view>
+      <text class="coord">{{ lat.toFixed(6) }}, {{ lng.toFixed(6) }}</text>
+      <text class="hint">{{ hint }}</text>
+      <text v-if="pending > 0" class="pending">离线缓存 {{ pending }} 个点，联网后自动补传</text>
+      <text v-if="nearRisk.length > 0" class="risk">接近风险点：{{ nearRisk }}</text>
+    </view>
+
+    <view class="card">
+      <text class="card-title">采集模式</text>
+      <view class="modes">
+        <view :class="saver ? 'mode' : 'mode on'" @click="setMode(false)">
+          <text class="mode-title">频繁（每 1 分钟）</text>
+          <text class="mode-sub">轨迹更细，耗电略高</text>
+        </view>
+        <view :class="saver ? 'mode on' : 'mode'" @click="setMode(true)">
+          <text class="mode-title">省电（每 5 分钟）</text>
+          <text class="mode-sub">够看清走没走完，省电约五成</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="actions">
+      <button v-if="!recording" class="btn" @click="start">开始记录</button>
+      <button v-if="recording" class="btn ghost" @click="flush">立即上传</button>
+      <button v-if="recording" class="btn warn" @click="stop">结束记录</button>
+    </view>
+
+    <view class="card tips">
+      <text class="card-title">记录说明</text>
+      <text class="tip">· 频繁档每 60 秒、省电档每 300 秒采一个点，攒够 20 个点或 5 分钟自动上传</text>
+      <text class="tip">· 记录期间已申请后台定位权限，切到后台/息屏仍会继续采集</text>
+      <text class="tip">· 靠近已下载的风险点（200 米内）会提示一次</text>
+      <text class="tip">· 精度差于 100 米的点会被丢掉</text>
+      <text class="tip">· 偏出计划线 300 米会在这里提示，回到线内即恢复</text>
+      <text class="tip">· 断网时点先存本地，联网后自动补传（待实现补传调度）</text>
+    </view>
+  </view>
+</template>
+
+<script lang="uts">
+import { TrailSession } from '@/uni_modules/trail-core/utssdk/index.uts'
+import { filingDetail, uploadTrackPoints } from '@/api/filing.uts'
+import { routeDetail } from '@/api/route.uts'
+import { RISK_ALERT_RADIUS_M, loadRiskPool, nearestRisk } from '@/store/offline.uts'
+import { parseRoute } from '@/api/types.uts'
+import type { FilingVO, RiskPointVO } from '@/api/types.uts'
+import { enqueue, pendingCount, flushQueue } from '@/store/trackQueue.uts'
+import {
+  LOCATION_INTERVAL_FAST_MS, LOCATION_INTERVAL_SAVER_MS, UPLOAD_BATCH_SIZE, UPLOAD_BATCH_MS
+} from '@/api/env.uts'
+import type { TrailPoint } from '@/uni_modules/trail-core/utssdk/types.uts'
+import type { TrackPointPayload } from '@/api/types.uts'
+import type { TrackPoint } from '@/uni_modules/trail-core/utssdk/types.uts'
+
+export default {
+  data() {
+    return {
+      id: 0,
+      recording: false,
+      buffered: 0,
+      lng: 0.0,
+      lat: 0.0,
+      hint: '准备好就点「开始记录」',
+      session: null as TrailSession | null,
+      pending: 0,
+      saver: false,
+      nearRisk: '',
+      riskPool: [] as RiskPointVO[],
+      alerted: new Set<number>()
+    }
+  },
+  onLoad(opt: OnLoadOptions) {
+    const raw = opt.get('id')
+    this.id = raw == null ? 0 : parseInt(raw as string) as number
+  },
+  onShow() {
+    this.pending = pendingCount(this.id)
+    // 回到页面先尝试补传上次没传上去的点
+    flushQueue().then((n) => {
+      if (n > 0) {
+        this.hint = '补传了 ' + n + ' 个离线点'
+      }
+      this.pending = pendingCount(this.id)
+    })
+  },
+  onUnload() {
+    if (this.session != null) {
+      this.session!.stop()
+    }
+  },
+  methods: {
+    setMode(saver: boolean) {
+      this.saver = saver
+      if (this.recording) {
+        uni.showToast({ title: '切换在下次开始记录时生效', icon: 'none' })
+      }
+    },
+    // 计划线：自定义线优先，其次路线几何；拿到后离线围栏才真正生效
+    loadPlan(): Promise<TrailPoint[]> {
+      return new Promise<TrailPoint[]>((resolve) => {
+        filingDetail(this.id).then((res) => {
+          if (!res.ok || res.data == null) {
+            resolve([] as TrailPoint[])
+            return
+          }
+          const vo: FilingVO = res.data!
+          const own = vo.customLine
+          if (own.length >= 2) {
+            resolve(this.toTrail(own))
+            return
+          }
+          const rid = vo.routeId
+          if (rid <= 0) {
+            resolve([] as TrailPoint[])
+            return
+          }
+          routeDetail(rid).then((r) => {
+            if (!r.ok || r.data == null) {
+              resolve([] as TrailPoint[])
+              return
+            }
+            const ro = r.data!.getJSON('route')
+            if (ro == null) {
+              resolve([] as TrailPoint[])
+              return
+            }
+            resolve(this.toTrail(parseRoute(ro as UTSJSONObject).line))
+          })
+        })
+      })
+    },
+    toTrail(line: number[][]): TrailPoint[] {
+      const out: TrailPoint[] = []
+      for (let i = 0; i < line.length; i++) {
+        const p = line[i]
+        if (p.length >= 2) out.push({ lng: p[0], lat: p[1] } as TrailPoint)
+      }
+      return out
+    },
+    start() {
+      if (this.id <= 0) {
+        uni.showToast({ title: '缺少报备 ID', icon: 'none' })
+        return
+      }
+      const s = new TrailSession(
+        {
+          batchSize: UPLOAD_BATCH_SIZE,
+          batchMs: UPLOAD_BATCH_MS,
+          intervalMs: 20000,
+          minGapMs: this.saver ? LOCATION_INTERVAL_SAVER_MS : LOCATION_INTERVAL_FAST_MS,
+          onUploaded: (n: number) => {
+            this.buffered = this.session == null ? 0 : this.session!.buffered
+            this.hint = '已上传 ' + n + ' 个点'
+          },
+          onGeofenceExit: (lng: number, lat: number) => {
+            this.hint = '你已偏离计划路线，请确认位置'
+            uni.vibrateShort({ type: 'medium', success: (_) => {}, fail: (_) => {} })
+          }
+        },
+        (filingId: number, points: TrackPoint[]) => {
+          // 显式搬字段：UTS 不做结构类型兼容，直接 cast 数组会在 Kotlin 侧报类型不匹配
+          const payload: TrackPointPayload[] = []
+          for (let i = 0; i < points.length; i++) {
+            const p: TrackPoint = points[i]
+            const q: TrackPointPayload = {
+              clientPointId: p.clientPointId,
+              lng: p.lng,
+              lat: p.lat,
+              altitude: p.altitude,
+              accuracy: p.accuracy,
+              capturedAt: p.capturedAt
+            }
+            payload.push(q)
+          }
+          return new Promise<boolean>((resolve) => {
+            uploadTrackPoints(filingId, payload).then((res) => {
+              if (!res.ok) {
+                // 断网/服务端不可用：先进本地队列，联网后补传
+                enqueue(filingId, payload)
+                this.pending = pendingCount(filingId)
+              }
+              resolve(res.ok)
+            })
+          })
+        }
+      )
+      // 计划线由后端下发；这里先用空数组，围栏在拿到计划线后才生效
+      uni.onNetworkStatusChange((e) => {
+        if (e.isConnected) {
+          flushQueue().then((n) => {
+            if (n > 0) this.hint = '联网补传 ' + n + ' 个离线点'
+            this.pending = pendingCount(this.id)
+          })
+        }
+      })
+      this.riskPool = loadRiskPool()
+      this.alerted = new Set<number>()
+      this.hint = '正在准备计划线…'
+      this.loadPlan().then((plan: TrailPoint[]) => {
+        s.start(this.id, plan)
+        this.session = s
+        this.recording = true
+        this.hint = plan.length >= 2
+          ? '正在记录（计划线 ' + plan.length + ' 点），息屏也会继续'
+          : '正在记录，息屏也会继续'
+        this.tick()
+      })
+    },
+    tick() {
+      if (!this.recording || this.session == null) return
+      this.lng = this.session!.lastLng
+      this.lat = this.session!.lastLat
+      this.buffered = this.session!.buffered
+      // 离线风险点接近提醒：每个点只提醒一次
+      if (this.lng != 0 && this.lat != 0 && this.riskPool.length > 0) {
+        const hit = nearestRisk(this.lng, this.lat, this.riskPool, this.alerted, RISK_ALERT_RADIUS_M)
+        if (hit != null) {
+          this.alerted.add(hit.id)
+          const name = this.riskType(hit.type) + '（' + this.riskLevel(hit.level) + '）'
+          this.nearRisk = name
+          this.hint = '前方 200 米内有：' + name
+          uni.vibrateShort({ type: 'heavy', success: (_) => {}, fail: (_) => {} })
+        }
+      }
+      setTimeout(() => { this.tick() }, 5000)
+    },
+    riskType(t: string): string {
+      if (t === 'ROCKFALL') return '落石'
+      if (t === 'LANDSLIDE') return '滑坡'
+      if (t === 'FLASH_FLOOD') return '山洪'
+      if (t === 'STEEP') return '陡坡'
+      if (t === 'ANIMAL') return '野兽'
+      if (t === 'LOST_SIGNAL') return '无信号'
+      return '风险点'
+    },
+    riskLevel(l: string): string {
+      if (l === 'HIGH') return '高'
+      if (l === 'MEDIUM') return '中'
+      return '低'
+    },
+    flush() {
+      if (this.session == null) return
+      this.session!.flushNow().then((n) => {
+        this.hint = n > 0 ? '已上传 ' + n + ' 个点' : '暂时没有可上传的点'
+        this.buffered = this.session!.buffered
+      })
+    },
+    stop() {
+      if (this.session != null) {
+        this.session!.stop()
+      }
+      this.recording = false
+      this.hint = '已结束记录'
+    }
+  }
+}
+</script>
+
+<style>
+.page { padding: 16px; background-color: #f5f7fa; flex: 1; }
+.card { background-color: #ffffff; border-radius: 12px; padding: 16px; margin-bottom: 12px; }
+.row { display: flex; flex-direction: row; align-items: center; justify-content: space-between; }
+.big { font-size: 20px; font-weight: bold; color: #1f2d3d; }
+.count { font-size: 12px; color: #8492a6; }
+.coord { margin-top: 12px; font-size: 13px; color: #606266; }
+.hint { margin-top: 8px; font-size: 13px; color: #2b5876; }
+.pending { margin-top: 6px; font-size: 12px; color: #d19a00; }
+.risk { margin-top: 6px; font-size: 13px; color: #c45656; }
+.modes { display: flex; flex-direction: row; }
+.mode { flex: 1; padding: 10px; margin-right: 8px; border-radius: 8px; border-width: 1px; border-color: #e4e8ee; }
+.mode.on { border-color: #2b5876; background-color: #eef2f6; }
+.mode-title { font-size: 13px; color: #1f2d3d; }
+.mode-sub { margin-top: 4px; font-size: 11px; color: #8492a6; }
+.actions { margin-bottom: 12px; }
+.btn { margin-bottom: 10px; background-color: #2b5876; color: #ffffff; border-radius: 10px; font-size: 15px; }
+.btn.ghost { background-color: #eef2f6; color: #2b5876; }
+.btn.warn { background-color: #f2f6fa; color: #c45656; }
+.card-title { font-size: 14px; color: #606266; margin-bottom: 8px; }
+.tip { font-size: 12px; color: #8492a6; line-height: 22px; }
+</style>

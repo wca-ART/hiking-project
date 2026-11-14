@@ -1,0 +1,21 @@
+// 安全预警：列表 / 回执
+import { get, post } from './request.uts'
+import { parseWarning, WarningListResult, WarningVO, JsonResult } from './types.uts'
+
+export async function listWarnings(): Promise<WarningListResult> {
+  const r = await get('/app/warnings')
+  if (!r.ok || r.data == null) {
+    return { ok: false, list: [] as WarningVO[], message: r.message } as WarningListResult
+  }
+  const arr = r.data as UTSArray<UTSJSONObject>
+  const list: WarningVO[] = []
+  for (let i = 0; i < arr.length; i++) {
+    list.push(parseWarning(arr[i]))
+  }
+  return { ok: true, list: list, message: null } as WarningListResult
+}
+
+export async function ackWarning(id: number): Promise<JsonResult> {
+  const r = await post('/app/warnings/' + id + '/ack', {})
+  return { ok: r.ok, data: null, message: r.message } as JsonResult
+}

@@ -1,0 +1,117 @@
+<template>
+  <view class="page">
+    <view class="card">
+      <view class="row">
+        <text class="title">轨迹回放</text>
+        <text class="badge">{{ points.length }} 点</text>
+      </view>
+      <text class="tip">{{ rangeText }}</text>
+    </view>
+
+    <view class="card">
+      <TrailMap :line="trail" :hint="mapHint" />
+    </view>
+
+    <view class="card" v-if="points.length > 0">
+      <text class="card-title">轨迹摘要</text>
+      <view class="kv"><text class="k">起点</text><text class="v">{{ points[0].lng.toFixed(5) }}, {{ points[0].lat.toFixed(5) }}</text></view>
+      <view class="kv"><text class="k">终点</text><text class="v">{{ lastText }}</text></view>
+      <view class="kv"><text class="k">抽稀后折线点</text><text class="v">{{ trail.length }}</text></view>
+    </view>
+
+    <view class="card" v-if="!loading && points.length === 0">
+      <text class="tip">这条报备还没有轨迹点。出发后打开「实时轨迹」开始记录，走完再回来查看。</text>
+    </view>
+
+    <button class="btn" @click="toLive">去实时轨迹</button>
+  </view>
+</template>
+
+<script lang="uts">
+import TrailMap from '@/components/TrailMap.uvue'
+import { playback } from '@/api/filing.uts'
+import type { PlaybackVO } from '@/api/types.uts'
+import type { TrailPoint } from '@/uni_modules/trail-core/utssdk/index.uts'
+
+export default {
+  components: { TrailMap },
+  data() {
+    return {
+      id: 0,
+      loading: true,
+      line: [] as number[][],
+      points: [] as TrailPoint[],
+      trail: [] as TrailPoint[],
+      startAt: '',
+      endAt: '',
+      pointCount: 0
+    }
+  },
+  computed: {
+    rangeText(): string {
+      if (this.startAt.length === 0 && this.endAt.length === 0) return '暂无轨迹时间'
+      return this.fmt(this.startAt) + ' → ' + this.fmt(this.endAt)
+    },
+    lastText(): string {
+      if (this.points.length === 0) return '—'
+      const p = this.points[this.points.length - 1]
+      return p.lng.toFixed(5) + ', ' + p.lat.toFixed(5)
+    },
+    mapHint(): string {
+      if (this.trail.length === 0) return ''
+      return '共 ' + this.trail.length + ' 个折线点（后端已抽稀）'
+    }
+  },
+  onLoad(opt: OnLoadOptions) {
+    const raw = opt.get('id')
+    this.id = raw == null ? 0 : parseInt(raw as string) as number
+    this.load()
+  },
+  methods: {
+    load() {
+      this.loading = true
+      playback(this.id).then((res) => {
+        this.loading = false
+        if (!res.ok || res.data == null) {
+          uni.showToast({ title: res.message ?? '加载失败', icon: 'none' })
+          return
+        }
+        const vo: PlaybackVO = res.data!
+        this.line = vo.line
+        this.startAt = vo.startAt ?? ''
+        this.endAt = vo.endAt ?? ''
+        this.pointCount = vo.pointCount
+        const trail: TrailPoint[] = []
+        for (let i = 0; i < vo.line.length; i++) {
+          const pair = vo.line[i]
+          trail.push({ lng: pair[0], lat: pair[1] } as TrailPoint)
+        }
+        this.trail = trail
+        // 摘要用折线点（App 侧不再拉原始点集，避免大数组卡顿）
+        this.points = trail
+      })
+    },
+    fmt(iso: string): string {
+      if (iso == null || iso.length < 16) return '—'
+      return iso.substring(5, 16).replace('T', ' ')
+    },
+    toLive() {
+      uni.redirectTo({ url: '/pages/track/live?id=' + this.id })
+    }
+  }
+}
+</script>
+
+<style>
+.page { padding: 16px; background-color: #f5f7fa; flex: 1; }
+.card { background-color: #ffffff; border-radius: 12px; padding: 16px; margin-bottom: 12px; }
+.row { display: flex; flex-direction: row; justify-content: space-between; align-items: center; }
+.title { font-size: 18px; font-weight: bold; color: #1f2d3d; }
+.badge { font-size: 12px; color: #2b5876; }
+.card-title { font-size: 14px; color: #606266; margin-bottom: 8px; }
+.kv { display: flex; flex-direction: row; justify-content: space-between; margin-top: 8px; }
+.k { font-size: 13px; color: #8492a6; }
+.v { font-size: 13px; color: #1f2d3d; }
+.tip { margin-top: 8px; font-size: 13px; color: #8492a6; line-height: 21px; }
+.btn { margin-top: 4px; background-color: #2b5876; color: #ffffff; border-radius: 10px; font-size: 15px; }
+</style>

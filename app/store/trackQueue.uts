@@ -1,0 +1,128 @@
+// 断网轨迹点本地排队（R26）。设备侧没有直接用 SQLite（uni-app x 的 plus.sqlite
+// 在部分 ROM 上有权限问题），这里用 storage 落一份 JSON 队列，够用且跨进程保留。
+
+import { uploadTrackPoints } from '@/api/filing.uts'
+import type { TrackPointPayload } from '@/api/types.uts'
+
+const KEY: string = 'hiking.trackqueue'
+
+export type PendingBatch = {
+  filingId: number
+  points: TrackPointPayload[]
+}
+
+function parsePayload(o: UTSJSONObject): TrackPointPayload {
+  return {
+    clientPointId: o.getString('clientPointId') ?? '',
+    lng: o.getNumber('lng') ?? 0,
+    lat: o.getNumber('lat') ?? 0,
+    altitude: o.getNumber('altitude') ?? 0,
+    accuracy: o.getNumber('accuracy') ?? 0,
+    capturedAt: o.getString('capturedAt') ?? ''
+  } as TrackPointPayload
+}
+
+export function readAll(): PendingBatch[] {
+  const raw = uni.getStorageSync(KEY)
+  if (raw == null || (raw as string).length == 0) {
+    return [] as PendingBatch[]
+  }
+  const out: PendingBatch[] = []
+  const text = raw as string
+  // 统一存 { list: [...] }；UTS 没有 UTSJSONArray 类型
+  if (text.substring(0, 1) != '{') return out
+  const root = JSON.parse(text) as UTSJSONObject
+  const arr = root.getArray<UTSJSONObject>('list')
+  if (arr == null) return out
+  for (let i = 0; i < arr.length; i++) {
+    const o = arr[i]
+    const pts = o.getArray<UTSJSONObject>('points')
+    const list: TrackPointPayload[] = []
+    if (pts != null) {
+      for (let j = 0; j < pts.length; j++) {
+        list.push(parsePayload(pts[j]))
+      }
+    }
+    out.push({ filingId: o.getNumber('filingId') ?? 0, points: list } as PendingBatch)
+  }
+  return out
+}
+
+function writeAll(list: PendingBatch[]): void {
+  const arr: UTSJSONObject[] = []
+  for (let i = 0; i < list.length; i++) {
+    const b = list[i]
+    const pts: UTSJSONObject[] = []
+    for (let j = 0; j < b.points.length; j++) {
+      const p = b.points[j]
+      pts.push({
+        clientPointId: p.clientPointId,
+        lng: p.lng,
+        lat: p.lat,
+        altitude: p.altitude,
+        accuracy: p.accuracy,
+        capturedAt: p.capturedAt
+      } as UTSJSONObject)
+    }
+    arr.push({ filingId: b.filingId, points: pts } as UTSJSONObject)
+  }
+  const root: UTSJSONObject = { list: arr } as UTSJSONObject
+  uni.setStorageSync(KEY, JSON.stringify(root))
+}
+
+// 把一批没传上去的点追加到该报备的队列里
+export function enqueue(filingId: number, points: TrackPointPayload[]): void {
+  if (points.length == 0) return
+  const all = readAll()
+  let found = false
+  for (let i = 0; i < all.length; i++) {
+    if (all[i].filingId == filingId) {
+      for (let j = 0; j < points.length; j++) {
+        all[i].points.push(points[j])
+      }
+      found = true
+      break
+    }
+  }
+  if (!found) {
+    all.push({ filingId: filingId, points: points } as PendingBatch)
+  }
+  writeAll(all)
+}
+
+export function pendingCount(filingId: number): number {
+  const all = readAll()
+  for (let i = 0; i < all.length; i++) {
+    if (all[i].filingId == filingId) return all[i].points.length
+  }
+  return 0
+}
+
+export function totalPending(): number {
+  const all = readAll()
+  let n = 0
+  for (let i = 0; i < all.length; i++) {
+    n += all[i].points.length
+  }
+  return n
+}
+
+// 逐批补传；成功的从队列里删除。返回本次补传成功的点数
+export async function flushQueue(): Promise<number> {
+  const all = readAll()
+  if (all.length == 0) return 0
+  let sent = 0
+  const remain: PendingBatch[] = []
+  for (let i = 0; i < all.length; i++) {
+    const b = all[i]
+    if (b.points.length == 0) continue
+    const res = await uploadTrackPoints(b.filingId, b.points)
+    if (res.ok) {
+      sent += b.points.length
+    } else {
+      remain.push(b)
+    }
+  }
+  writeAll(remain)
+  return sent
+}

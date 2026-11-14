@@ -1,0 +1,45 @@
+// 路线与风险点（统一 async/await，避免 .then 块体被推成 Unit）
+import { get } from './request.uts'
+import {
+  parseRoute, parseRiskPoint, RouteListResult, RiskListResult, RouteVO, RiskPointVO, JsonResult
+} from './types.uts'
+
+export async function listRoutes(): Promise<RouteListResult> {
+  const r = await get('/app/routes')
+  if (!r.ok || r.data == null) {
+    return { ok: false, list: [] as RouteVO[], message: r.message } as RouteListResult
+  }
+  const arr = r.data as UTSArray<UTSJSONObject>
+  const list: RouteVO[] = []
+  for (let i = 0; i < arr.length; i++) {
+    list.push(parseRoute(arr[i]))
+  }
+  return { ok: true, list: list, message: null } as RouteListResult
+}
+
+export async function routeDetail(id: number): Promise<JsonResult> {
+  // 后端返回 { route, riskPoints }
+  const r = await get('/app/routes/' + id)
+  const data = r.ok && r.data != null ? (r.data as UTSJSONObject) : null
+  return { ok: r.ok, data: data, message: r.message } as JsonResult
+}
+
+export async function nearbyRiskPoints(lng: number, lat: number, radius: number, routeId: number): Promise<RiskListResult> {
+  let path = '/app/risk-points/nearby?lng=' + lng + '&lat=' + lat
+  if (radius > 0) {
+    path = path + '&radius=' + radius
+  }
+  if (routeId > 0) {
+    path = path + '&routeId=' + routeId
+  }
+  const r = await get(path)
+  if (!r.ok || r.data == null) {
+    return { ok: false, list: [] as RiskPointVO[], message: r.message } as RiskListResult
+  }
+  const arr = r.data as UTSArray<UTSJSONObject>
+  const list: RiskPointVO[] = []
+  for (let i = 0; i < arr.length; i++) {
+    list.push(parseRiskPoint(arr[i]))
+  }
+  return { ok: true, list: list, message: null } as RiskListResult
+}

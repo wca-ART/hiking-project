@@ -1,0 +1,111 @@
+<template>
+  <scroll-view class="page" scroll-y="true">
+    <view class="card">
+      <text class="card-title">紧急联系人</text>
+      <text class="tip">发生超时未打卡、异常事件时，管理端会按这里的号码联系你的家人（建议至少 1 人）。</text>
+    </view>
+
+    <view v-for="(c, i) in contacts" :key="i" class="card">
+      <view class="kv">
+        <text class="k">姓名</text>
+        <input class="input" v-model="c.name" placeholder="联系人姓名" />
+      </view>
+      <view class="kv">
+        <text class="k">电话</text>
+        <input class="input" v-model="c.phone" placeholder="11 位手机号" />
+      </view>
+      <view class="kv">
+        <text class="k">关系</text>
+        <input class="input" v-model="c.relation" placeholder="如 父亲 / 配偶 / 队友" />
+      </view>
+      <text class="remove" @click="removeAt(i)">删除这位联系人</text>
+    </view>
+
+    <button class="btn ghost" @click="add">+ 添加联系人</button>
+    <button class="btn" :disabled="saving" @click="save">{{ saving ? '保存中…' : '保存' }}</button>
+  </scroll-view>
+</template>
+
+<script lang="uts">
+import { me, updateProfile } from '@/api/auth.uts'
+
+type Contact = {
+  name: string
+  phone: string
+  relation: string
+}
+
+export default {
+  data() {
+    return {
+      contacts: [] as Contact[],
+      saving: false
+    }
+  },
+  onLoad() {
+    me().then((res) => {
+      if (!res.ok || res.data == null) {
+        uni.showToast({ title: res.message ?? '加载失败', icon: 'none' })
+        return
+      }
+      const arr = res.data!.getArray<UTSJSONObject>('contacts')
+      const list: Contact[] = []
+      if (arr != null) {
+        for (let i = 0; i < arr.length; i++) {
+          const o = arr[i]
+          list.push({
+            name: o.getString('name') ?? '',
+            phone: o.getString('phone') ?? '',
+            relation: o.getString('relation') ?? ''
+          } as Contact)
+        }
+      }
+      this.contacts = list
+    })
+  },
+  methods: {
+    add() {
+      this.contacts.push({ name: '', phone: '', relation: '' } as Contact)
+      this.contacts = this.contacts.slice(0)
+    },
+    removeAt(i: number) {
+      this.contacts.splice(i, 1)
+      this.contacts = this.contacts.slice(0)
+    },
+    save() {
+      const list: UTSJSONObject[] = []
+      for (let i = 0; i < this.contacts.length; i++) {
+        const c = this.contacts[i]
+        if (c.name.length == 0 || c.phone.length == 0) {
+          uni.showToast({ title: '姓名和电话都要填', icon: 'none' })
+          return
+        }
+        list.push({ name: c.name, phone: c.phone, relation: c.relation } as UTSJSONObject)
+      }
+      this.saving = true
+      const body: UTSJSONObject = { contacts: list }
+      updateProfile(body).then((res) => {
+        this.saving = false
+        if (!res.ok) {
+          uni.showToast({ title: res.message ?? '保存失败', icon: 'none' })
+          return
+        }
+        uni.showToast({ title: '已保存', icon: 'success' })
+      })
+    }
+  }
+}
+</script>
+
+<style>
+.page { padding: 16px; background-color: #f5f7fa; height: 100%; }
+.card { background-color: #ffffff; border-radius: 12px; padding: 16px; margin-bottom: 12px; }
+.card-title { font-size: 16px; color: #1f2d3d; }
+.tip { margin-top: 8px; font-size: 13px; color: #8492a6; line-height: 21px; }
+.kv { display: flex; flex-direction: row; align-items: center; margin-top: 10px; }
+.k { width: 48px; font-size: 13px; color: #8492a6; }
+.input { flex: 1; background-color: #f5f7fa; border-radius: 8px; padding: 10px; font-size: 14px; color: #1f2d3d; }
+.remove { margin-top: 12px; font-size: 12px; color: #c45656; }
+.btn { margin-top: 12px; background-color: #2b5876; color: #ffffff; border-radius: 10px; font-size: 15px; }
+.btn.ghost { background-color: #eef2f6; color: #2b5876; }
+</style>

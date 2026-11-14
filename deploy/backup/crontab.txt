@@ -1,0 +1,6 @@
+# 在宿主机执行：crontab -e 后粘贴（路径按实际部署目录调整）
+# 每天 03:10 全量备份
+10 3 * * * cd /opt/hiking/deploy && docker compose exec -T postgres /backup/pg_dump.sh >> /var/log/hiking-backup.log 2>&1
+
+# 每周日 04:00 清理 30 天前的 nginx 访问日志
+0 4 * * 0 find /var/log/nginx -name "access.log.*.gz" -mtime +30 -delete

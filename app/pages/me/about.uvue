@@ -1,0 +1,51 @@
+<template>
+  <scroll-view class="page" scroll-y="true">
+    <view class="card">
+      <text class="title">定位与耗电说明</text>
+      <text class="p">本应用在「开始记录」后持续获取定位，用于在超时未打卡、偏离路线、长时间静止时通知你的紧急联系人和管理端。切到后台或息屏后仍会继续采集，这是安全兜底所必需的。</text>
+    </view>
+
+    <view class="card">
+      <text class="card-title">两种采集档位</text>
+      <text class="p">· 频繁：每 60 秒一个点，适合复杂路线，耗电相对高。</text>
+      <text class="p">· 省电：每 300 秒（5 分钟）一个点（定位回调仍按系统频率，但只保留 5 分钟一个点），省电约五成，适合成熟路线。</text>
+      <text class="p">· 两种档位都是攒够 20 个点或满 5 分钟才批量上传一次，减少流量与唤醒。</text>
+    </view>
+
+    <view class="card">
+      <text class="card-title">为了省电，本应用还做了</text>
+      <text class="p">· 精度差于 100 米的定位点直接丢弃，不上传也不参与判定。</text>
+      <text class="p">· 断网时点位先存手机本地，联网后自动补传，不会因为没信号反复唤醒网络。</text>
+      <text class="p">· 风险点判断在手机本地做（已下载的风险点 200 米内提醒一次），不依赖实时网络。</text>
+    </view>
+
+    <view class="card">
+      <text class="card-title">权限说明</text>
+      <text class="p">· 位置权限（使用期间 + 后台）：Android 10 以上需要在系统设置里额外允许「始终允许」才能息屏持续记录。</text>
+      <text class="p">· 通知权限：用于接收预警与备案状态通知。</text>
+      <text class="p">· 本应用不会在你没有开始记录时后台定位。</text>
+    </view>
+
+    <view class="card">
+      <text class="card-title">离线能力</text>
+      <text class="p">· 看过的路线与沿线风险点会存到本地，没信号时仍能查看。</text>
+      <text class="p">· 轨迹与打卡在无网时会排队，恢复网络自动补传，服务端按点位 ID 去重。</text>
+    </view>
+  </scroll-view>
+</template>
+
+<script lang="uts">
+export default {
+  data() {
+    return {}
+  }
+}
+</script>
+
+<style>
+.page { padding: 16px; background-color: #f5f7fa; height: 100%; }
+.card { background-color: #ffffff; border-radius: 12px; padding: 16px; margin-bottom: 12px; }
+.title { font-size: 20px; font-weight: bold; color: #1f2d3d; margin-bottom: 10px; }
+.card-title { font-size: 14px; color: #606266; margin-bottom: 8px; }
+.p { font-size: 13px; color: #5a6472; line-height: 21px; }
+</style>

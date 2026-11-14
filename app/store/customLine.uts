@@ -1,0 +1,50 @@
+// 自定义路线在页面之间传递（自定义路线页 → 报备页）
+//
+// 为什么不用 JSON.parse：UTS 里 JSON.parse 回来的是 Any，直接 `as number[][]`
+// 真机上会 ClassCastException（本项目已踩过：api 层解析过的 VO 再 parse 就崩）。
+// 所以这里退化成 "lng,lat;lng,lat" 纯字符串存取，字符串 split 在 UTS 里是安全的。
+
+
+import { distanceMeters } from './offline.uts'
+
+const KEY: string = 'hiking.customLine'
+
+export function saveCustomLine(line: number[][]): void {
+  const parts: string[] = []
+  for (let i = 0; i < line.length; i++) {
+    parts.push(line[i][0] + ',' + line[i][1])
+  }
+  uni.setStorageSync(KEY, parts.join(';'))
+}
+
+export function loadCustomLine(): number[][] {
+  const out: number[][] = []
+  const raw = uni.getStorageSync(KEY)
+  if (raw == null) return out
+  const txt = raw as string
+  if (txt.length == 0) return out
+  const parts = txt.split(';')
+  for (let i = 0; i < parts.length; i++) {
+    const seg = parts[i].split(',')
+    if (seg.length != 2) continue
+    const lng = parseFloat(seg[0])
+    const lat = parseFloat(seg[1])
+    if (isNaN(lng) || isNaN(lat)) continue
+    const p: number[] = [lng, lat]
+    out.push(p)
+  }
+  return out
+}
+
+export function clearCustomLine(): void {
+  uni.removeStorageSync(KEY)
+}
+
+/** 折线总长（米），WGS-84 球面近似，和 store/offline.uts 的算法一致 */
+export function lineLengthMeters(line: number[][]): number {
+  let m = 0
+  for (let i = 1; i < line.length; i++) {
+    m += distanceMeters(line[i - 1][0], line[i - 1][1], line[i][0], line[i][1])
+  }
+  return m
+}

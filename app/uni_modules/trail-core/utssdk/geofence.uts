@@ -1,0 +1,67 @@
+// 离线围栏：把计划轨迹按 300m 抽成检查点，本地判断是否偏出计划线。
+// 断网时只做「本地提示」，不做判定入库（判定仍由后端 AnomalyCheck 负责）。
+import type { TrailPoint } from './types.uts'
+
+export const OFFLINE_GEOFENCE_RADIUS_M: number = 300
+
+const M_PER_DEG_LAT: number = 110540
+
+// 球面近似，几十公里内够用
+export function distanceMeters(lng1: number, lat1: number, lng2: number, lat2: number): number {
+  const R: number = 6371008.8
+  const dLat: number = (lat2 - lat1) * Math.PI / 180
+  const dLng: number = (lng2 - lng1) * Math.PI / 180
+  const a: number = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+    Math.sin(dLng / 2) * Math.sin(dLng / 2)
+  return 2 * R * Math.asin(Math.sqrt(a))
+}
+
+// 点到线段的距离（米）；用局部平面近似，中小尺度误差可忽略
+export function distanceToSegmentM(lng: number, lat: number, a: TrailPoint, b: TrailPoint): number {
+  const lat0: number = (a.lat + b.lat) / 2 * Math.PI / 180
+  const mPerDegLng: number = 111320 * Math.cos(lat0)
+  const ax: number = (a.lng - lng) * mPerDegLng
+  const ay: number = (a.lat - lat) * M_PER_DEG_LAT
+  const bx: number = (b.lng - lng) * mPerDegLng
+  const by: number = (b.lat - lat) * M_PER_DEG_LAT
+  const dx: number = bx - ax
+  const dy: number = by - ay
+  const len2: number = dx * dx + dy * dy
+  if (len2 == 0) {
+    return Math.sqrt(ax * ax + ay * ay)
+  }
+  let t: number = -(ax * dx + ay * dy) / len2
+  if (t < 0) t = 0
+  if (t > 1) t = 1
+  const px: number = ax + t * dx
+  const py: number = ay + t * dy
+  return Math.sqrt(px * px + py * py)
+}
+
+// 离计划线的最短距离
+export function distanceToPlan(lng: number, lat: number, plan: TrailPoint[]): number {
+  if (plan.length == 0) {
+    return 0
+  }
+  if (plan.length == 1) {
+    return distanceMeters(lng, lat, plan[0].lng, plan[0].lat)
+  }
+  let min: number = 999999999
+  for (let i = 0; i < plan.length - 1; i++) {
+    const d = distanceToSegmentM(lng, lat, plan[i], plan[i + 1])
+    if (d < min) {
+      min = d
+    }
+  }
+  return min
+}
+
+// 是否偏出围栏（返回 true 时前端提示「你已偏离计划路线」）
+export function outsideGeofence(lng: number, lat: number, plan: TrailPoint[], radiusM: number): boolean {
+  if (plan.length < 2) {
+    return false
+  }
+  const r = radiusM > 0 ? radiusM : OFFLINE_GEOFENCE_RADIUS_M
+  return distanceToPlan(lng, lat, plan) > r
+}

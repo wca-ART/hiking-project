@@ -1,0 +1,122 @@
+<!--
+  自定义路线：在地图上点一下加一个点，连成线。
+
+  坐标系：AmapMap 的 @addpoint 回传的已经是 WGS-84（组件内部做过 GCJ→WGS），
+  存到 storage 里交给 pages/filing/create，跟后端 customLine 字段一致，不再二次转换。
+
+  入口：
+    1. 报备首页「自定义路线」→ 本页，画完点「用这条线报备」跳 filing/create?custom=1
+    2. filing/create 里点「在地图上点划」→ 本页，返回后 create 页 onShow 读取
+-->
+<template>
+  <view class="page">
+    <AmapMap
+      :line="line"
+      :height="mapH"
+      :zoom="14"
+      :editable="true"
+      :show-location="true"
+      :tip="line.length == 0 ? '点地图上的位置开始画线' : ''"
+      @addpoint="onAddPoint"
+    />
+
+    <view class="foot">
+      <view class="stat">
+        <text class="stat-num">{{ line.length }}</text>
+        <text class="stat-label">节点</text>
+        <text class="stat-num">{{ kmText }}</text>
+        <text class="stat-label">里程</text>
+      </view>
+      <view class="ops">
+        <button class="op" :disabled="line.length == 0" @click="undo">撤销</button>
+        <button class="op" :disabled="line.length == 0" @click="clearAll">清空</button>
+        <button class="op primary" :disabled="line.length < 2" @click="done">用这条线报备</button>
+      </view>
+      <text class="hint">点位存 WGS-84；至少 2 个点才能报备</text>
+    </view>
+  </view>
+</template>
+
+<script lang="uts">
+import AmapMap from '@/components/AmapMap.uvue'
+import { distanceMeters } from '@/store/offline.uts'
+import { saveCustomLine, loadCustomLine, lineLengthMeters } from '@/store/customLine.uts'
+
+export default {
+  components: { AmapMap },
+  data() {
+    return {
+      line: [] as number[][],
+      mapH: 480,
+      from: 'index'
+    }
+  },
+  computed: {
+    kmText(): string {
+      const m = lineLengthMeters(this.line)
+      if (m <= 0) return '—'
+      return (m / 1000).toFixed(2) + ' km'
+    }
+  },
+  onLoad(opt: OnLoadOptions) {
+    const f = opt.get('from')
+    this.from = f == null ? 'index' : f as string
+    // 从 create 页进来时带上已经画过的线，避免重画
+    if (this.from == 'create') {
+      this.line = loadCustomLine()
+    }
+  },
+  onReady() {
+    const info = uni.getWindowInfo()
+    const h = info.windowHeight - 150
+    this.mapH = h > 300 ? h : 300
+  },
+  methods: {
+    onAddPoint(p: number[]) {
+      if (p.length < 2) return
+      // 离上一个点太近就别加了，手指抖一下会连出好几个点
+      if (this.line.length > 0) {
+        const last = this.line[this.line.length - 1]
+        if (distanceMeters(last[0], last[1], p[0], p[1]) < 15) return
+      }
+      this.line.push(p)
+    },
+    undo() {
+      if (this.line.length == 0) return
+      this.line.pop()
+    },
+    clearAll() {
+      uni.showModal({
+        content: '清空已经画的点？',
+        success: (r) => {
+          if (r.confirm) this.line = []
+        }
+      })
+    },
+    done() {
+      if (this.line.length < 2) {
+        uni.showToast({ title: '至少画 2 个点', icon: 'none' })
+        return
+      }
+      saveCustomLine(this.line)
+      if (this.from == 'create') {
+        uni.navigateBack({})
+        return
+      }
+      uni.navigateTo({ url: '/pages/filing/create?custom=1' })
+    }
+  }
+}
+</script>
+
+<style>
+.page { flex: 1; background-color: #f5f7fa; }
+.foot { padding: 12px; background-color: #ffffff; }
+.stat { display: flex; flex-direction: row; align-items: flex-end; }
+.stat-num { font-size: 17px; font-weight: bold; color: #2b5876; margin-right: 4px; }
+.stat-label { font-size: 11px; color: #8492a6; margin-right: 16px; }
+.ops { margin-top: 10px; display: flex; flex-direction: row; }
+.op { flex: 1; margin-right: 8px; background-color: #eef2f6; color: #2b5876; border-radius: 10px; font-size: 14px; }
+.op.primary { background-color: #2b5876; color: #ffffff; margin-right: 0; flex: 1.6; }
+.hint { margin-top: 8px; font-size: 11px; color: #a0a6b0; }
+</style>

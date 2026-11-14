@@ -1,0 +1,149 @@
+<template>
+  <view class="page">
+    <view class="card">
+      <text class="title">{{ name }}</text>
+      <text class="sub">{{ difficulty }} · {{ km }} · 风险点 {{ risks.length }} 处</text>
+      <text v-if="offline" class="offline">离线包：上次同步的内容</text>
+      <text class="desc">{{ desc }}</text>
+    </view>
+
+    <view class="card">
+      <text class="card-title">沿线风险点</text>
+      <view v-for="p in risks" :key="p.id" class="risk" @click="showRisk(p)">
+        <text class="risk-name">{{ typeText(p.type) }}</text>
+        <text class="risk-level">{{ levelText(p.level) }}</text>
+      </view>
+      <view v-if="risks.length === 0">
+        <text class="tip">这条线暂时没有登记风险点</text>
+      </view>
+    </view>
+
+    <button class="btn-ghost" @click="goMap">在地图上看这条线</button>
+    <button class="btn" @click="goCreate">按这条线报备</button>
+  </view>
+</template>
+
+<script lang="uts">
+import { routeDetail } from '@/api/route.uts'
+import { loadRouteDetail, saveRouteDetail } from '@/store/offline.uts'
+import type { RouteVO, RiskPointVO } from '@/api/types.uts'
+import { parseRoute, parseRiskPoint } from '@/api/types.uts'
+
+export default {
+  data() {
+    return {
+      id: 0,
+      name: '',
+      desc: '',
+      difficulty: '',
+      km: '—',
+      risks: [] as RiskPointVO[],
+      offline: false
+    }
+  },
+  onLoad(opt: OnLoadOptions) {
+    const raw = opt.get('id')
+    this.id = raw == null ? 0 : parseInt(raw as string) as number
+    this.load()
+  },
+  methods: {
+    load() {
+      routeDetail(this.id).then((res) => {
+        if (!res.ok || res.data == null) {
+          // 无网时用离线包：路线简介 + 沿线风险点照样能看
+          const cached = loadRouteDetail(this.id)
+          if (cached.route != null) {
+            this.applyRoute(cached.route as RouteVO, cached.risks)
+            this.offline = true
+            return
+          }
+          uni.showToast({ title: res.message ?? '加载失败', icon: 'none' })
+          return
+        }
+        const o = res.data!
+        const ro = o.getJSON('route')
+        if (ro == null) {
+          const cached2 = loadRouteDetail(this.id)
+          if (cached2.route != null) {
+            this.applyRoute(cached2.route as RouteVO, cached2.risks)
+            this.offline = true
+            return
+          }
+          uni.showToast({ title: '路线数据为空', icon: 'none' })
+          return
+        }
+        const r: RouteVO = parseRoute(ro as UTSJSONObject)
+        const arr = o.getArray<UTSJSONObject>('riskPoints')
+        const risks: RiskPointVO[] = []
+        if (arr != null) {
+          for (let i = 0; i < arr.length; i++) {
+            risks.push(parseRiskPoint(arr[i]))
+          }
+        }
+        this.applyRoute(r, risks)
+        this.offline = false
+        // 存离线包，出发后在无网环境也能查风险点
+        saveRouteDetail(r, risks)
+      })
+    },
+    applyRoute(r: RouteVO, risks: RiskPointVO[]) {
+      this.name = r.name
+      this.desc = r.description ?? ''
+      this.difficulty = this.mapDifficulty(r.difficulty)
+      const m = r.distanceM ?? 0
+      this.km = m > 0 ? (m / 1000).toFixed(2) + ' km' : '—'
+      this.risks = risks
+    },
+    mapDifficulty(d: string): string {
+      if (d === 'EASY') return '轻松'
+      if (d === 'MEDIUM') return '中等'
+      if (d === 'HARD') return '困难'
+      if (d === 'EXTREME') return '极难'
+      return d
+    },
+    typeText(t: string): string {
+      if (t === 'ROCKFALL') return '落石'
+      if (t === 'LANDSLIDE') return '滑坡'
+      if (t === 'FLASH_FLOOD') return '山洪'
+      if (t === 'STEEP') return '陡坡'
+      if (t === 'ANIMAL') return '野兽'
+      if (t === 'LOST_SIGNAL') return '无信号'
+      return '其他'
+    },
+    levelText(l: string): string {
+      if (l === 'HIGH') return '高'
+      if (l === 'MEDIUM') return '中'
+      return '低'
+    },
+    showRisk(p: RiskPointVO) {
+      uni.showModal({
+        title: this.typeText(p.type) + '（' + this.levelText(p.level) + '）',
+        content: p.description ?? '暂无说明',
+        showCancel: false
+      })
+    },
+    goMap() {
+      uni.navigateTo({ url: '/pages/route/map?id=' + this.id })
+    },
+    goCreate() {
+      uni.navigateTo({ url: '/pages/filing/create' })
+    }
+  }
+}
+</script>
+
+<style>
+.page { padding: 16px; background-color: #f5f7fa; flex: 1; }
+.card { background-color: #ffffff; border-radius: 12px; padding: 16px; margin-bottom: 12px; }
+.title { font-size: 20px; font-weight: bold; color: #1f2d3d; }
+.sub { margin-top: 8px; font-size: 13px; color: #8492a6; }
+.offline { margin-top: 8px; font-size: 12px; color: #d19a00; }
+.desc { margin-top: 10px; font-size: 13px; color: #606266; line-height: 21px; }
+.card-title { font-size: 14px; color: #606266; margin-bottom: 10px; }
+.risk { display: flex; flex-direction: row; justify-content: space-between; padding: 10px 0; border-bottom-width: 1px; border-bottom-color: #f0f2f5; }
+.risk-name { font-size: 14px; color: #1f2d3d; }
+.risk-level { font-size: 12px; color: #c45656; }
+.tip { font-size: 12px; color: #a0a6b0; }
+.btn { margin-top: 8px; background-color: #2b5876; color: #ffffff; border-radius: 10px; font-size: 15px; }
+.btn-ghost { margin-top: 8px; background-color: #ffffff; color: #2b5876; border-radius: 10px; font-size: 15px; border-width: 1px; border-color: #2b5876; }
+</style>

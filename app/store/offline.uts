@@ -1,0 +1,191 @@
+// 离线包（R8/R19）：有网时把路线与沿线风险点落到本地 storage。
+// 无网时路线页用缓存渲染；轨迹记录过程中用缓存的点位做「接近风险点」提醒。
+// 与 trackQueue 一样，不依赖 SQLite（部分 ROM 上 plus.sqlite 权限不稳）。
+
+import type { RiskPointVO, RouteVO } from '@/api/types.uts'
+import { parseRiskPoint, parseRoute } from '@/api/types.uts'
+
+const KEY_ROUTES: string = 'hiking.offline.routes'
+const KEY_DETAIL: string = 'hiking.offline.route.'
+const KEY_POOL: string = 'hiking.offline.risks'
+const KEY_SYNCED_AT: string = 'hiking.offline.synced'
+
+/** 记录中接近风险点的提醒半径（米） */
+export const RISK_ALERT_RADIUS_M: number = 200
+const POOL_MAX: number = 500
+
+function routeObj(r: RouteVO): UTSJSONObject {
+  return {
+    id: r.id,
+    name: r.name,
+    difficulty: r.difficulty,
+    description: r.description,
+    distanceM: r.distanceM
+  } as UTSJSONObject
+}
+
+function riskObj(p: RiskPointVO): UTSJSONObject {
+  return {
+    id: p.id,
+    type: p.type,
+    level: p.level,
+    lng: p.lng,
+    lat: p.lat,
+    description: p.description,
+    distanceM: p.distanceM
+  } as UTSJSONObject
+}
+
+// 落盘统一存成 { list: [...] }：UTS 没有 UTSJSONArray 类型，这样能用
+// getArray<UTSJSONObject>('list') 读回来，且旧数据（裸数组）读不到就当作空缓存。
+function wrapList(arr: UTSJSONObject[]): string {
+  const o: UTSJSONObject = { list: arr } as UTSJSONObject
+  return JSON.stringify(o)
+}
+
+function safeParseArray(raw: string): UTSJSONObject[] {
+  const out: UTSJSONObject[] = []
+  if (raw.length == 0) return out
+  if (raw.substring(0, 1) != '{') return out
+  const o = JSON.parse(raw) as UTSJSONObject
+  const arr = o.getArray<UTSJSONObject>('list')
+  if (arr == null) return out
+  for (let i = 0; i < arr.length; i++) {
+    out.push(arr[i])
+  }
+  return out
+}
+
+/** 列表页缓存：真实数据回来后覆盖，加载失败时回退 */
+export function saveRoutes(list: RouteVO[]): void {
+  const arr: UTSJSONObject[] = []
+  for (let i = 0; i < list.length; i++) {
+    arr.push(routeObj(list[i]))
+  }
+  uni.setStorageSync(KEY_ROUTES, wrapList(arr))
+  uni.setStorageSync(KEY_SYNCED_AT, Date.now())
+}
+
+export function loadRoutes(): RouteVO[] {
+  const raw = uni.getStorageSync(KEY_ROUTES) as string
+  const out: RouteVO[] = []
+  const objs = safeParseArray(raw == null ? '' : raw)
+  for (let i = 0; i < objs.length; i++) {
+    out.push(parseRoute(objs[i]))
+  }
+  return out
+}
+
+/** 路线详情 + 沿线风险点缓存（离线也能看到「这条线有什么风险」） */
+export function saveRouteDetail(route: RouteVO, risks: RiskPointVO[]): void {
+  const riskArr: UTSJSONObject[] = []
+  for (let i = 0; i < risks.length; i++) {
+    riskArr.push(riskObj(risks[i]))
+  }
+  const payload: UTSJSONObject = {
+    route: routeObj(route),
+    risks: riskArr
+  } as UTSJSONObject
+  uni.setStorageSync(KEY_DETAIL + route.id, JSON.stringify(payload))
+  mergeRisks(risks)
+}
+
+export type OfflineRouteDetail = {
+  route: RouteVO | null
+  risks: RiskPointVO[]
+}
+
+export function loadRouteDetail(id: number): OfflineRouteDetail {
+  const raw = uni.getStorageSync(KEY_DETAIL + id) as string
+  if (raw == null || raw.length == 0) {
+    return { route: null, risks: [] } as OfflineRouteDetail
+  }
+  const o = JSON.parse(raw) as UTSJSONObject
+  const r = o.getJSON('route')
+  const risks: RiskPointVO[] = []
+  const arr = o.getArray<UTSJSONObject>('risks')
+  if (arr != null) {
+    for (let i = 0; i < arr.length; i++) {
+      risks.push(parseRiskPoint(arr[i]))
+    }
+  }
+  return {
+    route: r == null ? null : parseRoute(r as UTSJSONObject),
+    risks: risks
+  } as OfflineRouteDetail
+}
+
+/** 全局风险点池：所有看过的路线的点位合并，记录中用来做接近提醒 */
+export function mergeRisks(risks: RiskPointVO[]): void {
+  const pool = loadRiskPool()
+  const ids: number[] = []
+  const merged: RiskPointVO[] = []
+  for (let i = 0; i < pool.length; i++) {
+    if (ids.indexOf(pool[i].id) < 0) {
+      ids.push(pool[i].id)
+      merged.push(pool[i])
+    }
+  }
+  for (let i = 0; i < risks.length; i++) {
+    const idx = ids.indexOf(risks[i].id)
+    if (idx < 0) {
+      ids.push(risks[i].id)
+      merged.push(risks[i])
+    } else {
+      merged[idx] = risks[i]
+    }
+  }
+  const arr: UTSJSONObject[] = []
+  let n = 0
+  for (let i = 0; i < merged.length; i++) {
+    if (n >= POOL_MAX) break
+    arr.push(riskObj(merged[i]))
+    n = n + 1
+  }
+  uni.setStorageSync(KEY_POOL, wrapList(arr))
+}
+
+export function loadRiskPool(): RiskPointVO[] {
+  const raw = uni.getStorageSync(KEY_POOL) as string
+  const out: RiskPointVO[] = []
+  const objs = safeParseArray(raw == null ? '' : raw)
+  for (let i = 0; i < objs.length; i++) {
+    out.push(parseRiskPoint(objs[i]))
+  }
+  return out
+}
+
+export function lastSyncedAt(): number {
+  const raw = uni.getStorageSync(KEY_SYNCED_AT)
+  if (raw == null) return 0
+  const v = raw as number
+  return v
+}
+
+/** 球面距离（米），与 trail-core 的算法保持一致 */
+export function distanceMeters(lng1: number, lat1: number, lng2: number, lat2: number): number {
+  const R: number = 6371008.8
+  const dLat: number = (lat2 - lat1) * Math.PI / 180
+  const dLng: number = (lng2 - lng1) * Math.PI / 180
+  const a: number = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+    Math.sin(dLng / 2) * Math.sin(dLng / 2)
+  return 2 * R * Math.asin(Math.sqrt(a))
+}
+
+/** 半径内最近的未提醒风险点；没有就返回 null */
+export function nearestRisk(lng: number, lat: number, pool: RiskPointVO[],
+  alerted: Set<number>, radiusM: number): RiskPointVO | null {
+  let best: RiskPointVO | null = null
+  let bestD: number = radiusM
+  for (let i = 0; i < pool.length; i++) {
+    const p = pool[i]
+    if (alerted.has(p.id)) continue
+    const d = distanceMeters(lng, lat, p.lng, p.lat)
+    if (d <= bestD) {
+      bestD = d
+      best = p
+    }
+  }
+  return best
+}

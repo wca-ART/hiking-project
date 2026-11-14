@@ -1,0 +1,32 @@
+// 站内通知（R22）
+import { get, post } from './request.uts'
+import { parseNotification, NotificationListResult, NotificationVO, JsonResult } from './types.uts'
+
+export async function listNotifications(): Promise<NotificationListResult> {
+  const r = await get('/app/notifications')
+  if (!r.ok || r.data == null) {
+    return { ok: false, list: [] as NotificationVO[], message: r.message } as NotificationListResult
+  }
+  const arr = r.data as UTSArray<UTSJSONObject>
+  const list: NotificationVO[] = []
+  for (let i = 0; i < arr.length; i++) {
+    list.push(parseNotification(arr[i]))
+  }
+  return { ok: true, list: list, message: null } as NotificationListResult
+}
+
+export async function unreadCount(): Promise<number> {
+  const r = await get('/app/notifications/unread-count')
+  if (!r.ok || r.data == null) return 0
+  return (r.data as UTSJSONObject).getNumber('unread') ?? 0
+}
+
+export async function markRead(id: number): Promise<JsonResult> {
+  const r = await post('/app/notifications/' + id + '/read', {})
+  return { ok: r.ok, data: null, message: r.message } as JsonResult
+}
+
+export async function markAllRead(): Promise<JsonResult> {
+  const r = await post('/app/notifications/read-all', {})
+  return { ok: r.ok, data: null, message: r.message } as JsonResult
+}
