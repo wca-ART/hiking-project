@@ -9,6 +9,8 @@ export interface FilingQuery {
   keyword?: string
   page?: number
   size?: number
+  startAt?: string
+  endAt?: string
 }
 
 export function listFilings(query: FilingQuery) {

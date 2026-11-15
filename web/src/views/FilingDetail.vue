@@ -4,14 +4,20 @@ import { useRoute, useRouter } from 'vue-router'
 import { getFiling } from '@/api/filing'
 import { getPlayback } from '@/api/route'
 import type { FilingVO, TrackPlaybackVO } from '@/types/api'
-
+import { formatDateTime } from '@/api/date'
 const route = useRoute()
 const router = useRouter()
 const id = Number(route.params.id)
-
+const lastPoint= ref<[number, number]|null>(null)
 const filing = ref<FilingVO | null>(null)
 const playback = ref<TrackPlaybackVO | null>(null)
 const loading = ref(false)
+
+/** 把经纬度折线映射到 SVG 视口，纯前端预览，正式地图后续接 MapLibre。 */
+const bounds = computed<number[] | null>(() => {
+  const line = playback.value?.line ?? []
+  return line.length ? line[line.length - 1] : null
+})
 
 /** 把经纬度折线映射到 SVG 视口，纯前端预览，正式地图后续接 MapLibre。 */
 const svgPath = computed(() => {
@@ -74,10 +80,17 @@ onMounted(load)
           {{ new Date(filing.planEndAt).toLocaleString() }}
         </el-descriptions-item>
         <el-descriptions-item label="下次打卡">
-          {{ filing.nextCheckInAt ? new Date(filing.nextCheckInAt).toLocaleString() : '—' }}
+          {{ formatDateTime(filing.nextCheckInAt ?? '')  }}
         </el-descriptions-item>
-        <el-descriptions-item label="上次打卡">
-          {{ filing.lastCheckInAt ? new Date(filing.lastCheckInAt).toLocaleString() : '—' }}
+        <el-descriptions-item label="最后上报时间">
+          {{  formatDateTime(filing.lastCheckInAt ?? '')}}
+        </el-descriptions-item>
+         <!-- 需求26：最后位置，取轨迹末点 -->
+        <el-descriptions-item label="最后位置">
+          <template v-if="lastPoint">
+            {{ lastPoint[0].toFixed(6) }}, {{ lastPoint[1].toFixed(6) }}
+          </template>
+          <template v-else>—</template>
         </el-descriptions-item>
         <el-descriptions-item label="备注" :span="2">{{ filing.remark || '—' }}</el-descriptions-item>
       </el-descriptions>

@@ -50,3 +50,6 @@ export function deleteRiskPoint(id: number) {
 export function getPlayback(filingId: number, tolerance = 5) {
   return get<TrackPlaybackVO>(`/admin/tracks/${filingId}`, { tolerance })
 }
+export function updateRiskPoint(id: number, payload: RiskPointPayload) {
+  return put<RiskPointVO>(`/admin/risk-points/${id}`, payload)
+}

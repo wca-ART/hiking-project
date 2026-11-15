@@ -1,15 +1,23 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { createRoute, deleteRoute, listRoutes } from '@/api/route'
+import { createRoute, deleteRoute, listRoutes ,updateRoute} from '@/api/route'
 import type { RouteVO } from '@/types/api'
 
 const loading = ref(false)
 const list = ref<RouteVO[]>([])
 const dialogVisible = ref(false)
 const submitting = ref(false)
-
+const openDialog = () => {
+  // 打开弹窗，重置表单
+  form.id = undefined
+  form.name = ''
+  form.difficulty = ''
+  form.lineText = ''
+  dialogVisible.value = true
+}
 const form = reactive({
+ id: undefined as number | undefined,
   name: '',
   difficulty: 'MEDIUM',
   description: '',
@@ -31,54 +39,93 @@ async function load() {
     loading.value = false
   }
 }
-
-function openDialog() {
-  form.name = ''
-  form.difficulty = 'MEDIUM'
-  form.description = ''
-  form.lineText = '120.130000,30.250000\n120.135000,30.256000'
+function openCreate() {
+  Object.assign(form, {
+    id: undefined,
+    name: '',
+    difficulty: 'MEDIUM',
+    description: '',
+    lineText: '120.130000,30.250000\n120.135000,30.256000'
+  })
   dialogVisible.value = true
 }
 
-function parseLine(text: string): number[][] {
-  return text
+function edit(row: RouteVO) {
+  Object.assign(form, {
+    id: row.id,
+    name: row.name,
+    difficulty: row.difficulty,
+    description: row.description || '',
+    lineText: row.line?.map((p) => p.join(',')).join('\n') || ''
+  })
+  dialogVisible.value = true
+}
+
+function parseLine(text: string): { line: number[][]; dropped: number } {
+  const rows = text
     .split('\n')
     .map((row) => row.trim())
     .filter(Boolean)
-    .map((row) =>
-      row
-        .split(/[,\s]+/)
-        .filter(Boolean)
-        .map((v) => Number(v))
-    )
-    .filter((pair) => pair.length >= 2 && pair.every((n) => Number.isFinite(n)))
-    .map((pair) => [pair[0], pair[1]])
+  const line: number[][] = []
+  let dropped = 0
+  for (const row of rows) {
+    const nums = row
+      .split(/[,\s]+/)
+      .filter(Boolean)
+      .map((v) => Number(v))
+    if (
+      nums.length >= 2 &&
+      nums.every((n) => Number.isFinite(n)) &&
+      nums[0] >= -180 && nums[0] <= 180 &&
+      nums[1] >= -90 && nums[1] <= 90
+    ) {
+      line.push([nums[0], nums[1]])
+    } else {
+      dropped++
+    }
+  }
+  return { line, dropped }
 }
-
 async function submit() {
-  const line = parseLine(form.lineText)
   if (!form.name) {
     ElMessage.warning('请填写路线名称')
     return
   }
+  const { line, dropped } = parseLine(form.lineText)
   if (line.length < 2) {
     ElMessage.warning('至少需要两行坐标：经度,纬度')
     return
   }
+  if (dropped > 0) {
+    ElMessage.warning(`有 ${dropped} 行坐标无法解析（非数字或超出范围），已忽略`)
+  }
   submitting.value = true
   try {
-    await createRoute({
-      name: form.name,
-      difficulty: form.difficulty,
-      description: form.description,
-      line
-    })
-    ElMessage.success('路线已创建')
+    if (form.id) {
+      await updateRoute(form.id, {
+        name: form.name,
+        difficulty: form.difficulty,
+        description: form.description,
+        line
+      }) // 需后端提供 updateRoute 接口
+      ElMessage.success('路线已更新')
+    } else {
+      await createRoute({
+        name: form.name,
+        difficulty: form.difficulty,
+        description: form.description,
+        line
+      })
+      ElMessage.success('路线已创建')
+    }
     dialogVisible.value = false
     await load()
+  } catch {
+    // request.ts 已统一弹错，此处静默
   } finally {
     submitting.value = false
   }
+
 }
 
 async function remove(row: RouteVO) {

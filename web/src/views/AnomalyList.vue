@@ -10,6 +10,8 @@ const total = ref(0)
 const openCount = ref(0)
 const page = ref(1)
 const status = ref('OPEN')
+const detailVisible = ref(false)
+const current = ref<AnomalyVO | null>(null)
 
 const typeText: Record<string, string> = {
   TIMEOUT: '超时未打卡',
@@ -23,6 +25,9 @@ const severityTag: Record<string, string> = {
   HIGH: 'danger'
 }
 
+const severityRank: Record<string, number> = { HIGH: 0, MEDIUM: 1, LOW: 2 }
+
+
 async function load() {
   loading.value = true
   try {
@@ -30,12 +35,18 @@ async function load() {
       listAnomalies(status.value || undefined, page.value, 20),
       anomalySummary()
     ])
-    list.value = res.list
+    list.value = [...res.list].sort(
+      (a, b) => (severityRank[a.severity] ?? 9) - (severityRank[b.severity] ?? 9)
+    )
     total.value = res.total
     openCount.value = summary.open
   } finally {
     loading.value = false
   }
+}
+function showDetail(row: AnomalyVO) {
+  current.value = row
+  detailVisible.value = true
 }
 
 async function dispose(row: AnomalyVO) {

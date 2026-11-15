@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { createRiskPoint, deleteRiskPoint, listRiskPoints, listRoutes } from '@/api/route'
 import type { RiskPointVO, RouteVO } from '@/types/api'
-
+import { createRiskPoint, deleteRiskPoint, listRiskPoints, listRoutes, updateRiskPoint } from '@/api/route'
 const loading = ref(false)
 const list = ref<RiskPointVO[]>([])
 const routes = ref<RouteVO[]>([])
@@ -12,14 +11,46 @@ const dialogVisible = ref(false)
 const submitting = ref(false)
 
 const form = reactive({
+ id: undefined as number | undefined,
   routeId: undefined as number | undefined,
   type: 'ROCKFALL',
   level: 'MEDIUM',
   lng: 120.13,
   lat: 30.25,
-  description: ''
+  description: '',
+  validUntil: undefined as string | undefined,
+  imageUrl: ''
 })
 
+function openCreate() {
+  Object.assign(form, {
+    id: undefined,
+    routeId: undefined,
+    type: 'ROCKFALL',
+    level: 'MEDIUM',
+    lng: 120.13,
+    lat: 30.25,
+    description: '',
+    validUntil: undefined,
+    imageUrl: ''
+  })
+  dialogVisible.value = true
+}
+
+// 需求6：支持编辑（复用同一表单）
+function edit(row: RiskPointVO) {
+  Object.assign(form, {
+    id: row.id,
+    routeId: row.routeId,
+    type: row.type,
+    level: row.level,
+    lng: row.lng,
+    lat: row.lat,
+    description: row.description || '',
+    imageUrl: row.imageUrl || ''
+  })
+  dialogVisible.value = true
+}
 const types = [
   { label: '落石', value: 'ROCKFALL' },
   { label: '滑坡', value: 'LANDSLIDE' },
@@ -49,18 +80,28 @@ async function submit() {
   if (!Number.isFinite(form.lng) || !Number.isFinite(form.lat)) {
     ElMessage.warning('经纬度必须是数字')
     return
+  }if (form.lng < -180 || form.lng > 180 || form.lat < -90 || form.lat > 90) {
+    ElMessage.warning('经纬度超出合法范围（经度 -180~180，纬度 -90~90）')
+    return
+  }
+  const payload = {
+    routeId: form.routeId,
+    type: form.type,
+    level: form.level,
+    lng: form.lng,
+    lat: form.lat,
+    description: form.description,
+    // 需求6：有效期，过期点位不参与预警（需后端支持 validUntil 字段）
+    validUntil: form.validUntil,
+    imageUrl: form.imageUrl || undefined
   }
   submitting.value = true
-  try {
-    await createRiskPoint({
-      routeId: form.routeId,
-      type: form.type,
-      level: form.level,
-      lng: form.lng,
-      lat: form.lat,
-      description: form.description
-    })
-    ElMessage.success('已新增风险点')
+  try {if (form.id) {
+      await updateRiskPoint(form.id, payload) // 需后端提供 updateRiskPoint 接口
+      ElMessage.success('风险点已更新')
+    } else{
+    await createRiskPoint(payload)
+    ElMessage.success('已新增风险点')}
     dialogVisible.value = false
     await load()
   } finally {

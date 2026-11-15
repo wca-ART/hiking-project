@@ -3,15 +3,24 @@ import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { listFilings } from '@/api/filing'
 import type { FilingVO } from '@/types/api'
+import { formatDateTime } from '@/api/date'
+import { ElMessage } from 'element-plus'
+import { listRoutes } from '@/api/route'
+interface RouteVO {
+  id: number
+  name: string
 
+}
 const router = useRouter()
 const loading = ref(false)
 const list = ref<FilingVO[]>([])
 const total = ref(0)
-
+const routes = ref<RouteVO[]>([])
 const query = reactive({
   status: '',
   keyword: '',
+  routeId: undefined as number | undefined,
+  range: [] as string[], // [开始, 结束]，格式 YYYY-MM-DD HH:mm:ss
   page: 1,
   size: 20
 })
@@ -40,11 +49,16 @@ async function load() {
     const res = await listFilings({
       status: query.status || undefined,
       keyword: query.keyword || undefined,
+      routeId: query.routeId, // 需求16：按路线检索
+      startAt: query.range?.[0] || undefined, // 需求16：按时段检索
+      endAt: query.range?.[1] || undefined,
       page: query.page,
       size: query.size
     })
     list.value = res.list
     total.value = res.total
+  }catch {
+    ElMessage.error('备案列表加载失败')
   } finally {
     loading.value = false
   }
@@ -57,15 +71,41 @@ function reset() {
   load()
 }
 
-onMounted(load)
+onMounted(async () => {
+  // 路线筛选下拉数据加载失败时降级为仅状态/关键词检索
+  try {
+    routes.value = await listRoutes()
+  }catch (err){
+    /* 忽略，路线筛选不可用 */
+  }
+})
 </script>
 
 <template>
   <div class="page-card">
     <div class="toolbar">
-      <el-select v-model="query.status" placeholder="全部状态" clearable style="width: 160px">
+      <el-select v-model="query.status" placeholder="全部状态" clearable style="width: 150px" @change="query.page = 1; load()">
         <el-option v-for="(label, key) in statusText" :key="key" :label="label" :value="key" />
       </el-select>
+      <el-select
+        v-model="query.routeId"
+        placeholder="全部路线"
+        clearable
+        style="width: 170px"
+        @change="query.page = 1; load()"
+      >
+        <el-option v-for="r in routes" :key="r.id" :label="r.name" :value="r.id" />
+      </el-select>
+      <el-date-picker
+        v-model="query.range"
+        type="datetimerange"
+        range-separator="至"
+        start-placeholder="计划开始"
+        end-placeholder="计划结束"
+        value-format="YYYY-MM-DD HH:mm:ss"
+        style="width: 280px"
+        @change="query.page = 1; load()"
+      />
       <el-input
         v-model="query.keyword"
         placeholder="姓名 / 手机号 / 回执号"
@@ -91,8 +131,8 @@ onMounted(load)
       </el-table-column>
       <el-table-column label="计划时段" min-width="230">
         <template #default="{ row }">
-          {{ new Date(row.planStartAt).toLocaleString() }} →
-          {{ new Date(row.planEndAt).toLocaleString() }}
+          {{ formatDateTime(row.planStartAt)}} →
+          {{ formatDateTime(row.planEndAt) }}
         </template>
       </el-table-column>
       <el-table-column label="同行人" width="90">
